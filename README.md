@@ -1,0 +1,84 @@
+# QR-space — платформа QR-страниц Южного университета (ИУБиП) / IMBL
+
+> **Статус:** 0.1.0, локальная разработка завершена и проверена. Маршруты, контроллеры, редактор, публичный рендер и 95 тестов работают; деплой на Beget, production-аудит и restore drill ещё не выполнены. Результаты — в [TESTING.md](TESTING.md).
+
+QR-space — внутренняя платформа для создания отдельных информационных QR-страниц. Иерархии **Event / Exhibition / Showcase / Collection нет и не планируется**: каждая страница самостоятельна, имеет неизменяемые `public_id` и `qr_token`, собственный QR, статистику, версии и историю.
+
+## Ключевые решения
+
+| Область | Решение |
+|---|---|
+|_backend| Laravel 13.43, PHP 8.5.4, Eloquent, SQLite локально, MySQL/MariaDB-готовые миграции для Beget |
+|Интерфейс| Blade-оболочки public/admin + React 19 / TypeScript / Vite 8 / Tailwind 4 для визуального редактора |
+|Модель страницы| Версионированный структурированный JSON (`schema version 1`), безопасный детерминированный рендер |
+|QR| `endroid/qr-code` 6.2; печатная цель всегда `/q/{token}` → запись скана → `302` на `/p/{public_id}` |
+|Медиа| Изображения/видео/аудио/документы, GD-варианты, SVG-санитизация, FFmpeg через очередь, S3-совместимый диск опционален |
+|Роли| Только `super_admin` и `admin`. Саморегистрации и восстановления по e-mail нет |
+|Хостинг| Beget shared как целевой Web-режим; VPS/Docker/Kubernetes — для долгоживущих воркеров и FFmpeg |
+
+## Локальный запуск
+
+```bash
+composer install
+copy .env.example .env                 # Windows; на POSIX: cp .env.example .env
+php artisan key:generate
+
+# SQLite (локальный профиль по умолчанию)
+php -r "file_exists('database/database.sqlite') || touch('database/database.sqlite');"
+php artisan migrate --force
+
+# Первый Super Admin (пароль минимум 12 символов)
+php artisan qr:admin --login=admin@example.test --name="Главный администратор" --password="CHANGE_ME_123456" --temporary
+
+# Ассеты: Node нужен только на этапе сборки, не на продакшене
+npm ci --ignore-scripts
+npm run build
+
+php artisan serve
+```
+
+Для MySQL/MariaDB до `migrate` заполните `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` в `.env`.
+
+> **Проверка:** `php artisan serve`, затем откройте `/`, `/catalog`, `/admin/login`. Демо-аккаунты из `DemoContentSeeder`: `superadmin@iubip.local` / `SuperAdmin!2026` и `admin@iubip.local` / `AdminDemo!2026`; при первом входе требуется смена пароля.
+
+## Целевая карта маршрутов
+
+| Маршрут | Назначение | Доступ |
+|---|---|---|
+| `GET /q/{token}` | Запись QR-скана и редирект на публичную страницу | публичный |
+| `GET /qr/{public_id}.{png\|svg\|pdf}` | Отдача изображения QR без записи скана | публичный |
+| `GET /p/{public_id}` | Публичный просмотр страницы, отдельный учёт view | публичный |
+| `GET /catalog`, `GET /sitemap.xml` | Каталог и карта сайта | публичный |
+| `GET /admin/login`, `POST /admin/login`, `POST /admin/logout` | Вход/выход админки | аноним / авторизованный |
+| `GET /admin/password/edit`, `PUT /admin/password` | Принудительная смена пароля | авторизованный с `must_change_password` |
+| `GET /admin`, `GET /admin/pages`, `GET /admin/pages/{page}/edit` | Blade-оболочки админки и редактора | `admin`, `super_admin` |
+| `/api/v1/admin/...` | Версионированный внутренний JSON API редактора/админки | `web`-сессия + роли + CSRF |
+| `GET /admin/qr/{qrCode}.{png,svg,pdf}` | Скачивание QR | `admin`, `super_admin` |
+
+## Текущее состояние
+
+| Состояние | Что есть |
+|---|---|
+| ✅ Реализовано и проверено локально | Миграции, модели, enums, `PageDocument`, `RichTextSanitizer`, `SafeUrl`, `StyleCompiler`, сервисы, middleware, политики, 63 admin/публичных маршрута, Blade-админка, публичный рендер, React/TS-редактор, QR PNG/SVG/PDF, бэкапы; 95 тестов, сборка Vite, TypeScript, browser/load/dependency smoke |
+| 🚧 Требует доработки перед релизом | Offsite/шифрование бэкапов и restore drill, security headers/CSP, axe/Lighthouse audit, production-нагрузочное тестирование |
+| ⛔ Не подтверждено | Реальный деплой на Beget, PHP 8.5/Composer 2/workers/FFmpeg/Redis/CDN/S3 на хостинге, тарифы и доступность после инцидента 11/2026. Статусы — в [TESTING.md](TESTING.md) |
+
+## Документация
+
+- [PRD.md](PRD.md) — продуктовые требования, capability map, критерии приёмки.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — слои, Mermaid-схема, потоки данных, модель данных, роли и API.
+- [DESIGN.md](DESIGN.md) — бренд, типографика, редактор, доступность.
+- [ROADMAP.md](ROADMAP.md) — фазы releases и выходные критерии.
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Beget shared vs VPS, чеклист деплоя.
+- [BACKUP.md](BACKUP.md) — резервные копии и восстановление.
+- [SECURITY.md](SECURITY.md) — честный аудит-чеклист и открытые пункты.
+- [TESTING.md](TESTING.md) — команды проверки и таблица доказательств.
+- [CHANGELOG.md](CHANGELOG.md) — история версии 0.1.0.
+- [docs/adr/](docs/adr/) — архитектурные решения.
+
+## Оговорки по хостингу и бренду
+
+- Beget: проверяйте версию PHP (8.5 **не подтверждена**, в документации examples до 8.4), Composer 2 должен быть установлен явно (по умолчанию может быть Composer 1), cron описан, но постоянные queue workers, FFmpeg и root не гарантированы.
+- В ноябре 2026 у Beget был киберинцидент с частичным восстановлением; тарифы и доступность считаем **непроверенными**.
+- Не предполагается, что у аккаунта есть S3/CDN/Redis/root/свой домен — всё включается только после явной проверки.
+- Бренд: **`SOUTHERN UNIVERSITY (IMBL)`**. Цвета `#0A4093`, `#3D5074`/`#3C5174`, `#F24944` наблюдались на официальных материалах. Geometria также наблюдалась, но лицензия не подтверждена: используем system sans / Instrument Sans до подтверждения лицензии.

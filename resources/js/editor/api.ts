@@ -1,0 +1,203 @@
+import type { MediaAsset, PageDocument, PageSeo } from './types';
+
+export class ApiError extends Error {
+    readonly code: string;
+    readonly status: number;
+    readonly details?: unknown;
+    readonly cause?: unknown;
+
+    public constructor(code: string, message: string, status: number, details?: unknown, cause?: unknown) {
+        super(message);
+        this.name = 'ApiError';
+        this.code = code;
+        this.status = status;
+        this.details = details;
+        this.cause = cause;
+    }
+}
+
+export interface EditorApi {
+    acquireLock(sessionToken: string): Promise<{ locked: true; expiresAt: string | null }>;
+    heartbeat(sessionToken: string): Promise<{ locked: true }>;
+    releaseLock(sessionToken: string): Promise<{ locked: false }>;
+    releaseLockOnUnload(sessionToken: string): void;
+    getDocument(): Promise<{ document: PageDocument; versionId: string | number | null; updatedAt: string | null; status: string }>;
+    saveDocument(payload: {
+        document: PageDocument;
+        kind: 'auto' | 'manual';
+        label?: string;
+        session_token: string;
+    }): Promise<{ saved: boolean; savedAt: string | null; versionId: string | number | null; title: string }>;
+    publish(): Promise<{ published: boolean; publishedAt: string | null; publicUrl: string }>;
+    listMedia(query: { q?: string; kind?: string }): Promise<{ data: MediaAsset[]; pagination: unknown }>;
+    uploadMedia(file: File): Promise<MediaAsset>;
+}
+
+interface ErrorPayload {
+    error?: { code?: string; message?: string; details?: unknown };
+}
+
+/** All editor JSON calls live under the versioned internal admin prefix. */
+const pagesBase = (pageId: string): string => `/api/v1/admin/pages/${encodeURIComponent(pageId)}/editor`;
+export const MEDIA_ENDPOINT = '/api/v1/admin/media';
+
+export function createApi(pageId: string, csrf: string): EditorApi {
+    const base = pagesBase(pageId);
+
+    const request = async <T>(url: string, init: RequestInit = {}): Promise<T> => {
+        const headers: Record<string, string> = {
+            'X-CSRF-TOKEN': csrf,
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+
+        if (init.body !== undefined && !(init.body instanceof FormData)) {
+            headers['Content-Type'] = 'application/json';
+        }
+        if (init.headers) {
+            Object.assign(headers, init.headers as Record<string, string>);
+        }
+
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                ...init,
+                credentials: 'same-origin',
+                headers,
+            });
+        } catch (error) {
+            throw new ApiError('NETWORK', 'Нет связи с сервером. Проверьте соединение.', 0, undefined, error);
+        }
+
+        const text = await response.text();
+        let payload: unknown = null;
+        if (text !== '') {
+            try {
+                payload = JSON.parse(text) as unknown;
+            } catch {
+                payload = null;
+            }
+        }
+
+        if (!response.ok) {
+            const errorPayload = payload as ErrorPayload | null;
+            throw new ApiError(
+                errorPayload?.error?.code ?? `HTTP_${response.status}`,
+                errorPayload?.error?.message ?? `Ошибка сервера (${response.status}).`,
+                response.status,
+                errorPayload?.error?.details,
+            );
+        }
+
+        return payload as T;
+    };
+
+    const post = <T>(url: string, body: unknown): Promise<T> =>
+        request<T>(url, { method: 'POST', body: JSON.stringify(body) });
+
+    const unwrap = <T>(wrapper: { data: T }): T => wrapper.data;
+
+    return {
+        async acquireLock(sessionToken) {
+            return unwrap(await post<{ data: { locked: true; expiresAt: string | null } }>(`${base}/lock`, { session_token: sessionToken }));
+        },
+        async heartbeat(sessionToken) {
+            return unwrap(await post<{ data: { locked: true } }>(`${base}/heartbeat`, { session_token: sessionToken }));
+        },
+        async releaseLock(sessionToken) {
+            return unwrap(
+                await request<{ data: { locked: false } }>(`${base}/lock`, {
+                    method: 'DELETE',
+                    body: JSON.stringify({ session_token: sessionToken }),
+                }),
+            );
+        },
+        releaseLockOnUnload(sessionToken) {
+            const payload = JSON.stringify({ session_token: sessionToken });
+            const releaseUrl = `${base}/lock`;
+            const headers = {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+            };
+
+            // The release route is DELETE, so keepalive DELETE is the primary path;
+            // sendBeacon (which can only POST) is the last-resort fallback.
+            let sent = false;
+            if (typeof fetch === 'function') {
+                try {
+                    void fetch(releaseUrl, {
+                        method: 'DELETE',
+                        credentials: 'same-origin',
+                        keepalive: true,
+                        headers,
+                        body: payload,
+                    }).catch(() => undefined);
+                    sent = true;
+                } catch {
+                    sent = false;
+                }
+            }
+            if (!sent && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+                try {
+                    navigator.sendBeacon(releaseUrl, new Blob([payload], { type: 'application/json' }));
+                } catch {
+                    // Page is unloading; no further recovery is possible.
+                }
+            }
+        },
+        async getDocument() {
+            return unwrap(
+                await request<{
+                    data: { document: PageDocument; versionId: string | number | null; updatedAt: string | null; status: string };
+                }>(`${base}/document`),
+            );
+        },
+        async saveDocument(payload) {
+            return unwrap(
+                await request<{
+                    data: { saved: boolean; savedAt: string | null; versionId: string | number | null; title: string };
+                }>(`${base}/document`, { method: 'PUT', body: JSON.stringify(payload) }),
+            );
+        },
+        async publish() {
+            return unwrap(
+                await post<{ data: { published: boolean; publishedAt: string | null; publicUrl: string } }>(`${base}/publish`, {}),
+            );
+        },
+        async listMedia(query) {
+            const params = new URLSearchParams();
+            if (query.q) {
+                params.set('q', query.q);
+            }
+            if (query.kind && query.kind !== 'all') {
+                params.set('kind', query.kind);
+            }
+            const suffix = params.toString();
+
+            return request<{ data: MediaAsset[]; pagination: unknown }>(`${MEDIA_ENDPOINT}${suffix ? `?${suffix}` : ''}`);
+        },
+        async uploadMedia(file) {
+            const form = new FormData();
+            form.append('file', file);
+
+            return unwrap(await request<{ data: MediaAsset }>(MEDIA_ENDPOINT, { method: 'POST', body: form }));
+        },
+    };
+}
+
+export function errorMessage(error: unknown): string {
+    if (error instanceof ApiError) {
+        return error.message;
+    }
+    if (error instanceof Error) {
+        return error.message;
+    }
+
+    return 'Неизвестная ошибка.';
+}
+
+export function errorCode(error: unknown): string {
+    return error instanceof ApiError ? error.code : 'UNKNOWN';
+}
+
+export type { PageSeo };
