@@ -225,3 +225,27 @@ npm audit --omit=dev --json
 - FFmpeg локально отсутствует; видео переходит в `MediaStatus::Failed` и это проверено тестом.
 - Restore drill, offsite/encrypted backups, security headers и axe/Lighthouse не выполнены.
 - Production load/secure audit и реальный QR-скан с телефона не выполнялись.
+
+## 10. Состояние репозитория
+
+```bash
+git add -A
+git commit -m "Initial implementation of QR-space platform (v0.1.0)"
+git push -u origin main
+git status --short
+git log -1 --format='%H %s'
+git ls-remote origin refs/heads/main
+```
+
+Результат (2026-11-23):
+
+```
+[main (root-commit) b4cfeb4] Initial implementation of QR-space platform (v0.1.0)
+ 410 files changed, 119639 insertions(+)
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+b4cfeb4b0d3422f041c2f5a192d644fe819f388f Initial implementation of QR-space platform (v0.1.0)
+b4cfeb4b0d3422f041c2f5a192d644fe819f388f  refs/heads/main
+```
+
+`git status --short` после пуша — пусто (working tree clean). Локальный dev-сервер и браузерные вкладки, использованные для smoke-проверок, закрыты.
