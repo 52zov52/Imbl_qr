@@ -1,4 +1,4 @@
-import type { MediaAsset, PageDocument, PageSeo } from './types';
+import type { MediaAsset, MediaPagination, PageDocument, PageSeo } from './types';
 
 export class ApiError extends Error {
     readonly code: string;
@@ -21,15 +21,15 @@ export interface EditorApi {
     heartbeat(sessionToken: string): Promise<{ locked: true }>;
     releaseLock(sessionToken: string): Promise<{ locked: false }>;
     releaseLockOnUnload(sessionToken: string): void;
-    getDocument(): Promise<{ document: PageDocument; versionId: string | number | null; updatedAt: string | null; status: string }>;
+    getDocument(): Promise<{ document: PageDocument; versionId: string | number | null; versionNumber: number | null; updatedAt: string | null; status: string }>;
     saveDocument(payload: {
         document: PageDocument;
         kind: 'auto' | 'manual';
         label?: string;
         session_token: string;
-    }): Promise<{ saved: boolean; savedAt: string | null; versionId: string | number | null; title: string }>;
-    publish(): Promise<{ published: boolean; publishedAt: string | null; publicUrl: string }>;
-    listMedia(query: { q?: string; kind?: string }): Promise<{ data: MediaAsset[]; pagination: unknown }>;
+    }): Promise<{ saved: boolean; savedAt: string | null; versionId: string | number | null; versionNumber: number | null; title: string }>;
+    publish(sessionToken: string): Promise<{ published: boolean; publishedAt: string | null; publicUrl: string; versionNumber: number | null }>;
+    listMedia(query: { q?: string; kind?: string; page?: number }): Promise<{ data: MediaAsset[]; pagination: MediaPagination }>;
     uploadMedia(file: File): Promise<MediaAsset>;
 }
 
@@ -112,25 +112,27 @@ export function createApi(pageId: string, csrf: string): EditorApi {
             );
         },
         releaseLockOnUnload(sessionToken) {
-            const payload = JSON.stringify({ session_token: sessionToken });
-            const releaseUrl = `${base}/lock`;
+            // Unload is the one place where a POST FormData fallback is required:
+            // DELETE cannot be sent with sendBeacon, and the release endpoint is
+            // available both as DELETE /lock and POST /lock/release.
+            const form = new FormData();
+            form.append('session_token', sessionToken);
+            form.append('_token', csrf);
+            const releaseUrl = `${base}/lock/release`;
             const headers = {
-                'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': csrf,
                 'X-Requested-With': 'XMLHttpRequest',
             };
 
-            // The release route is DELETE, so keepalive DELETE is the primary path;
-            // sendBeacon (which can only POST) is the last-resort fallback.
             let sent = false;
             if (typeof fetch === 'function') {
                 try {
                     void fetch(releaseUrl, {
-                        method: 'DELETE',
+                        method: 'POST',
                         credentials: 'same-origin',
                         keepalive: true,
                         headers,
-                        body: payload,
+                        body: form,
                     }).catch(() => undefined);
                     sent = true;
                 } catch {
@@ -139,7 +141,7 @@ export function createApi(pageId: string, csrf: string): EditorApi {
             }
             if (!sent && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
                 try {
-                    navigator.sendBeacon(releaseUrl, new Blob([payload], { type: 'application/json' }));
+                    navigator.sendBeacon(releaseUrl, form);
                 } catch {
                     // Page is unloading; no further recovery is possible.
                 }
@@ -148,20 +150,22 @@ export function createApi(pageId: string, csrf: string): EditorApi {
         async getDocument() {
             return unwrap(
                 await request<{
-                    data: { document: PageDocument; versionId: string | number | null; updatedAt: string | null; status: string };
+                    data: { document: PageDocument; versionId: string | number | null; versionNumber: number | null; updatedAt: string | null; status: string };
                 }>(`${base}/document`),
             );
         },
         async saveDocument(payload) {
             return unwrap(
                 await request<{
-                    data: { saved: boolean; savedAt: string | null; versionId: string | number | null; title: string };
+                    data: { saved: boolean; savedAt: string | null; versionId: string | number | null; versionNumber: number | null; title: string };
                 }>(`${base}/document`, { method: 'PUT', body: JSON.stringify(payload) }),
             );
         },
-        async publish() {
+        async publish(sessionToken) {
             return unwrap(
-                await post<{ data: { published: boolean; publishedAt: string | null; publicUrl: string } }>(`${base}/publish`, {}),
+                await post<{ data: { published: boolean; publishedAt: string | null; publicUrl: string; versionNumber: number | null } }>(`${base}/publish`, {
+                    session_token: sessionToken,
+                }),
             );
         },
         async listMedia(query) {
@@ -172,9 +176,12 @@ export function createApi(pageId: string, csrf: string): EditorApi {
             if (query.kind && query.kind !== 'all') {
                 params.set('kind', query.kind);
             }
+            if (query.page && query.page > 1) {
+                params.set('page', String(query.page));
+            }
             const suffix = params.toString();
 
-            return request<{ data: MediaAsset[]; pagination: unknown }>(`${MEDIA_ENDPOINT}${suffix ? `?${suffix}` : ''}`);
+            return request<{ data: MediaAsset[]; pagination: MediaPagination }>(`${MEDIA_ENDPOINT}${suffix ? `?${suffix}` : ''}`);
         },
         async uploadMedia(file) {
             const form = new FormData();

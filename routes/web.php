@@ -115,6 +115,8 @@ Route::middleware(['auth', 'admin', 'password.changed'])
         Route::post('/pages/{page}/editor/lock', [EditorApiController::class, 'acquireLock'])->name('pages.editor.lock');
         Route::post('/pages/{page}/editor/heartbeat', [EditorApiController::class, 'heartbeat'])->name('pages.editor.heartbeat');
         Route::delete('/pages/{page}/editor/lock', [EditorApiController::class, 'releaseLock'])->name('pages.editor.unlock');
+        // Beacon/unload sends a POST with keepalive; the DELETE route stays for API clients.
+        Route::post('/pages/{page}/editor/lock/release', [EditorApiController::class, 'releaseLock'])->name('pages.editor.unlock-beacon');
         Route::put('/pages/{page}/editor/document', [EditorApiController::class, 'saveDocument'])->name('pages.editor.save')->middleware('throttle:editor-writes');
         Route::post('/pages/{page}/editor/publish', [EditorApiController::class, 'publish'])->name('pages.editor.publish');
 

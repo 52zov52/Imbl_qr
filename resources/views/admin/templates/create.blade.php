@@ -70,6 +70,25 @@
                             @enderror
                         </div>
                         <div class="field">
+                            <label class="field__label" for="preview_path">Путь к предпросмотру</label>
+                            <input id="preview_path" name="preview_path" type="text" maxlength="255" value="{{ old('preview_path') }}"
+                                   placeholder="/images/designs/blank.svg">
+                            <span class="field__hint">Локальный путь начинается с «/» либо полный адрес по HTTPS.</span>
+                            @error('preview_path')
+                                <span class="field__error">{{ $message }}</span>
+                            @enderror
+                        </div>
+                        <div class="field">
+                            <label class="check">
+                                <input type="checkbox" name="is_active" value="1" @checked(old('is_active', true))>
+                                Шаблон активен
+                            </label>
+                            <span class="field__hint">Неактивные шаблоны не предлагаются при создании страницы.</span>
+                            @error('is_active')
+                                <span class="field__error">{{ $message }}</span>
+                            @enderror
+                        </div>
+                        <div class="field">
                             <label class="field__label" for="description">Описание</label>
                             <textarea id="description" name="description" maxlength="500" rows="4">{{ old('description') }}</textarea>
                             @error('description')

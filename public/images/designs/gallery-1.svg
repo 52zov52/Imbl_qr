@@ -1,0 +1,11 @@
+<svg width="640" height="420" viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="640" height="420" rx="16" fill="#DCE8F7"/>
+  <rect x="160" y="96" width="320" height="268" rx="10" fill="#FFFFFF"/>
+  <rect x="280" y="300" width="80" height="64" fill="#0A4093"/>
+  <rect x="196" y="132" width="64" height="72" rx="4" fill="#EAF1FB"/>
+  <rect x="288" y="132" width="64" height="72" rx="4" fill="#EAF1FB"/>
+  <rect x="380" y="132" width="64" height="72" rx="4" fill="#EAF1FB"/>
+  <rect x="196" y="224" width="64" height="60" rx="4" fill="#EAF1FB"/>
+  <rect x="380" y="224" width="64" height="60" rx="4" fill="#EAF1FB"/>
+  <text x="320" y="396" fill="#0A4093" font-family="Arial, sans-serif" font-size="20" text-anchor="middle">Главный корпус</text>
+</svg>

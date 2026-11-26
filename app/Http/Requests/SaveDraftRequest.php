@@ -19,7 +19,7 @@ final class SaveDraftRequest extends FormRequest
             'document.nodes' => ['required', 'array', 'max:500'],
             'kind' => ['sometimes', 'string', 'in:auto,manual'],
             'label' => ['sometimes', 'nullable', 'string', 'max:120'],
-            'session_token' => ['sometimes', 'string', 'max:64'],
+            'session_token' => ['required', 'string', 'max:64'],
         ];
     }
 }

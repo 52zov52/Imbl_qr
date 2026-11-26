@@ -65,8 +65,8 @@ flowchart LR
 
 1. React отправляет документ в `PUT /api/v1/admin/pages/{id}/editor/document` → FormRequest → `PageDocument::normalize()`.
 2. `PageService::saveDraft()` обновляет `draft_document`, `editor_mode`, `title`, `last_editor_id`; версия `auto` создаётся по таймеру, `manual` — по кнопке.
-3. `POST /api/v1/admin/pages/{page}/publish` в транзакции создаёт версию `publish`, копирует нормализованный документ в `published_document`, ставит `status=published`, `published_at`, пишет `PagePublication` и `audit_logs`.
-4. `published_document` больше не меняется до следующей явной публикации.
+3. `POST /api/v1/admin/pages/{page}/publish` в транзакции создаёт версию `publish`, копирует нормализованный документ в `published_document`, ставит `status=published`, `published_at`, пишет `PagePublication` и `audit_logs`. Веб-форма публикации (`POST /admin/pages/{page}/publish`) использует тот же сервис и отклоняется при активной блокировке редактирования.
+4. `published_document` больше не меняется до следующей явной публикации. Эндпоинт смены статуса принимает только `unpublished/deactivated/archived`; `published` отклоняется на уровне контроллера и сервиса.
 
 ### 4.2 QR-скан и просмотр
 
@@ -164,7 +164,7 @@ flowchart LR
 | Создавать аккаунты, сбрасывать пароли, блокировать | ❌ | ❌ | ✅ |
 | Менять собственный пароль по флагу | — | ✅ | ✅ |
 
-**Известный разрыв:** `PagePolicy` сейчас возвращает `true` для всех методов; object-level authorization и default-deny должны быть подключены до открытия маршрутов. См. [SECURITY.md](SECURITY.md#4-known-open-items).
+Object-level authorization закрыт: `PagePolicy` и `PageTemplatePolicy` проверяют роль, активную блокировку редактирования и `must_change_password`; новые админские маршруты по умолчанию закрыты middleware `web` + `EnsureAdminRole` + `EnsurePasswordChanged` и явной проверкой ability. Super-only операции дополнительно требуют `EnsureSuperAdmin`. Оставшиеся gap'ы инфраструктуры — в [SECURITY.md](SECURITY.md#4-known-open-items).
 
 ## 9. Развёртывание
 

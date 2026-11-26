@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Page;
 use App\Models\User;
 use App\PageStatus;
 use App\Services\PageService;
 use App\Support\PageDocument;
 use App\VersionKind;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Tests\TestCase;
 
 final class PageLifecycleTest extends TestCase
@@ -164,5 +166,73 @@ final class PageLifecycleTest extends TestCase
 
         $service->restore($page, $admin);
         $this->assertNotSoftDeleted($page->fresh());
+    }
+
+    public function test_sequential_saves_from_stale_page_instances_produce_unique_version_numbers(): void
+    {
+        $admin = User::factory()->create();
+        $service = app(PageService::class);
+        $page = $service->create([
+            'title' => 'Страница',
+            'editor_mode' => 'sections',
+            'document' => PageDocument::empty(),
+        ], $admin);
+
+        $firstEditorInstance = Page::findOrFail($page->id);
+        $secondEditorInstance = Page::findOrFail($page->id);
+
+        $service->saveDraft($firstEditorInstance, PageDocument::empty('sections', 'Первая правка'), $admin, VersionKind::Manual, 'Первая');
+        $service->saveDraft($secondEditorInstance, PageDocument::empty('sections', 'Вторая правка'), $admin, VersionKind::Manual, 'Вторая');
+
+        $numbers = $page->versions()->orderBy('number')->pluck('number')
+            ->map(fn (mixed $number): int => (int) $number)
+            ->all();
+
+        $this->assertSame([1, 2, 3], $numbers);
+        $this->assertSame($numbers, array_values(array_unique($numbers)));
+    }
+
+    public function test_heartbeat_rejects_another_user_even_with_a_valid_session_token(): void
+    {
+        $page = Page::factory()->create();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $service = app(PageService::class);
+
+        $this->assertTrue($service->acquireLock($page, $owner, 'shared-session'));
+        $this->assertFalse($service->heartbeat($page, $other, 'shared-session'));
+        $this->assertTrue($service->heartbeat($page, $owner, 'shared-session'));
+        $this->assertSame($owner->id, (int) $page->editingLock()->firstOrFail()->user_id);
+    }
+
+    public function test_release_lock_with_a_user_only_releases_that_users_lock(): void
+    {
+        $page = Page::factory()->create();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $service = app(PageService::class);
+
+        $service->acquireLock($page, $owner, 'owner-session');
+
+        $service->releaseLock($page, 'owner-session', $other);
+        $this->assertDatabaseHas('editing_locks', [
+            'page_id' => $page->id,
+            'user_id' => $owner->id,
+            'session_token' => 'owner-session',
+        ]);
+
+        $service->releaseLock($page, 'owner-session', $owner);
+        $this->assertDatabaseCount('editing_locks', 0);
+    }
+
+    public function test_page_policy_grants_duplicate_to_admins_and_force_delete_only_to_super_admins(): void
+    {
+        $page = Page::factory()->create();
+        $admin = User::factory()->create();
+        $superAdmin = User::factory()->superAdmin()->create();
+
+        $this->assertTrue(Gate::forUser($admin)->allows('duplicate', $page));
+        $this->assertFalse(Gate::forUser($admin)->allows('forceDelete', $page));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows('forceDelete', $page));
     }
 }

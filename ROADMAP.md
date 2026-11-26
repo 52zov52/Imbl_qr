@@ -37,7 +37,7 @@
 
 - [ ] Подключить контроллеры и `/api/v1/admin/pages/*`, API Resources, FormRequests.
 - [ ] Проверить транзакционность `PageService::publish()` и immutable identifiers.
-- [ ] Ужесточить `PagePolicy`: проверка владельца/доступа на каждый объект, не только `true`.
+- [x] Ужесточить `PagePolicy`: проверка роли, блокировки и `must_change_password` на каждый объект (вместо `true`).
 - **Verify:** `php artisan test --compact tests/Feature/PageLifecycleTest.php`.
 
 ### M3 — Safe public render + QR (фазы 3, 5)

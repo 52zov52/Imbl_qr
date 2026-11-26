@@ -44,7 +44,6 @@ final class QrController extends Controller
         $page = Page::query()
             ->with('qrCode')
             ->where('public_id', $publicId)
-            ->where('status', PageStatus::Published->value)
             ->firstOrFail();
 
         $qrCode = $page->qrCode ?? $this->qrService->createForPage($page);

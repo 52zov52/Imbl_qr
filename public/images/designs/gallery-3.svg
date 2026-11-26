@@ -1,0 +1,13 @@
+<svg width="640" height="420" viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="640" height="420" rx="16" fill="#DCE8F7"/>
+  <rect x="96" y="80" width="448" height="272" rx="10" fill="#FFFFFF"/>
+  <rect x="128" y="112" width="120" height="208" rx="6" fill="#0A4093"/>
+  <rect x="272" y="112" width="120" height="208" rx="6" fill="#EAF1FB"/>
+  <rect x="416" y="112" width="96" height="208" rx="6" fill="#3D5074"/>
+  <rect x="152" y="144" width="72" height="10" rx="5" fill="#FFFFFF" opacity="0.8"/>
+  <rect x="152" y="176" width="56" height="10" rx="5" fill="#FFFFFF" opacity="0.6"/>
+  <rect x="296" y="152" width="72" height="10" rx="5" fill="#0A4093" opacity="0.7"/>
+  <rect x="296" y="184" width="60" height="10" rx="5" fill="#0A4093" opacity="0.5"/>
+  <circle cx="464" cy="210" r="28" fill="#FFFFFF"/>
+  <text x="320" y="396" fill="#0A4093" font-family="Arial, sans-serif" font-size="20" text-anchor="middle">Библиотека</text>
+</svg>

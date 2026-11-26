@@ -1,8 +1,11 @@
 import { useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Device, PageBackground, PageCanvas, PageDocument, PageNode } from '../types';
-import { numberValue, plainText, safeColor, safeUrl } from '../types';
-import { applySnap, canContain, deviceWidth, findNode, geometryFor, isDescendant, nodeTypeLabel, rootNode, type Geometry, type NodePatch } from '../store';
+import { numberValue, safeColor, safeUrl } from '../types';
+import { applySnap, canContain, deviceWidth, findNode, geometryFor, isDescendant, isStackedDevice, nodeTypeLabel, rootNode, type Geometry, type NodePatch } from '../store';
 import { Icon } from './Toolbar';
+import { NodePreview } from './NodePreview';
+
+const END_DROP_ID = '__end__';
 
 export interface CanvasProps {
     document: PageDocument;
@@ -35,31 +38,29 @@ function pageBackgroundStyle(background: PageBackground): CSSProperties {
     return style;
 }
 
-function nodePreview(node: PageNode): string {
-    const props = node.props;
-    const source = props.content ?? props.html ?? props.label ?? props.title ?? props.caption ?? props.alt ?? props.src ?? props.address ?? props.text;
-    const text = plainText(source, 120);
+function CanvasBar({
+    document,
+    device,
+    zoom,
+    canEdit,
+    onSetDevice,
+    onSetZoom,
+    onUpdateCanvas,
+}: Pick<CanvasProps, 'document' | 'device' | 'zoom' | 'canEdit' | 'onSetDevice' | 'onSetZoom' | 'onUpdateCanvas'>) {
+    const stacked = isStackedDevice(device);
 
-    return text === '' ? nodeTypeLabel(node.type) : text;
-}
-
-function CanvasBar({ document, device, zoom, onSetDevice, onSetZoom, onUpdateCanvas }: Pick<CanvasProps, 'document' | 'device' | 'zoom' | 'onSetDevice' | 'onSetZoom' | 'onUpdateCanvas'>) {
     return (
         <div className="ed-canvas-bar" role="toolbar" aria-label="Настройки холста">
             <div className="ed-seg-group" role="group" aria-label="Устройство">
-                <button type="button" className="ed-seg" aria-pressed={device === 'desktop'} onClick={() => onSetDevice('desktop')} title="Desktop">
-                    Desktop
-                </button>
-                <button type="button" className="ed-seg" aria-pressed={device === 'tablet'} onClick={() => onSetDevice('tablet')} title="Tablet">
-                    Tablet
-                </button>
-                <button type="button" className="ed-seg" aria-pressed={device === 'mobile'} onClick={() => onSetDevice('mobile')} title="Mobile">
-                    Mobile
-                </button>
+                {(['desktop', 'tablet', 'mobile'] as Device[]).map((value) => (
+                    <button type="button" key={value} className="ed-seg" aria-pressed={device === value} disabled={!canEdit} onClick={() => onSetDevice(value)} title={value}>
+                        {value === 'desktop' ? 'Desktop' : value === 'tablet' ? 'Tablet' : 'Mobile'}
+                    </button>
+                ))}
             </div>
             <label className="ed-field-inline">
                 <span>Масштаб</span>
-                <select value={zoom} onChange={(event) => onSetZoom(Number(event.target.value))} aria-label="Масштаб холста">
+                <select value={zoom} disabled={!canEdit || stacked} title={stacked ? 'Масштаб доступен только на Desktop' : undefined} onChange={(event) => onSetZoom(Number(event.target.value))} aria-label="Масштаб холста">
                     {[50, 75, 100, 125].map((value) => (
                         <option key={value} value={value}>
                             {value}%
@@ -71,6 +72,7 @@ function CanvasBar({ document, device, zoom, onSetDevice, onSetZoom, onUpdateCan
                 <input
                     type="checkbox"
                     checked={document.canvas.snapToGrid}
+                    disabled={!canEdit}
                     onChange={(event) => onUpdateCanvas({ snapToGrid: event.target.checked })}
                 />
                 Привязка к сетке
@@ -82,6 +84,7 @@ function CanvasBar({ document, device, zoom, onSetDevice, onSetZoom, onUpdateCan
                     min={4}
                     max={128}
                     value={document.canvas.gridSize}
+                    disabled={!canEdit}
                     onChange={(event) => onUpdateCanvas({ gridSize: Math.max(4, Math.min(128, Number(event.target.value) || 16)) })}
                     aria-label="Размер сетки"
                 />
@@ -99,13 +102,14 @@ interface CanvasNodeProps {
     zoom: number;
     selectedId: string;
     canEdit: boolean;
+    stacked: boolean;
     onSelect(id: string): void;
     onUpdateNode(id: string, patch: NodePatch): void;
     onDelete(id: string): void;
     onMove(id: string, parentId: string, index: number): void;
 }
 
-function CanvasNode({ node, parentId, index, document, device, zoom, selectedId, canEdit, onSelect, onUpdateNode, onDelete, onMove }: CanvasNodeProps) {
+function CanvasNode({ node, parentId, index, document, device, zoom, selectedId, canEdit, stacked, onSelect, onUpdateNode, onDelete, onMove }: CanvasNodeProps) {
     const geometry = geometryFor(node, device, index);
     const [preview, setPreview] = useState<Geometry | null>(null);
     const previewRef = useRef<Geometry | null>(null);
@@ -129,8 +133,23 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
         });
     };
 
+    const editText = (id: string, key: string, value: string): void => {
+        if (!canEdit) {
+            return;
+        }
+        const textKeys = key === 'content' || key === 'text' || key === 'title';
+        onUpdateNode(id, {
+            props: {
+                [key]: value === '' ? undefined : value,
+                ...(textKeys ? { html: undefined } : {}),
+            },
+            coalesceKey: `inline:${key}`,
+            coalesceAt: Date.now(),
+        });
+    };
+
     const startDrag = (event: ReactPointerEvent<HTMLElement>, mode: 'move' | 'resize', handle: string): void => {
-        if (!canEdit || node.locked) {
+        if (!canEdit || node.locked || stacked) {
             return;
         }
         event.preventDefault();
@@ -142,6 +161,34 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
         onSelect(node.id);
     };
 
+    const resizeGeometry = (origin: Geometry, handle: string, dx: number, dy: number): Geometry => {
+        const snap = document.canvas.snapToGrid;
+        const grid = document.canvas.gridSize;
+        const snapValue = (value: number): number => applySnap(value, grid, snap);
+        const next: Geometry = { ...origin };
+
+        if (handle.includes('w')) {
+            const right = origin.x + origin.w;
+            const left = Math.min(snapValue(origin.x + dx), right - 40);
+            next.x = left;
+            next.w = right - left;
+        }
+        if (handle.includes('e')) {
+            next.w = Math.max(40, snapValue(origin.w + dx));
+        }
+        if (handle.includes('n')) {
+            const bottom = origin.y + origin.h;
+            const top = Math.min(snapValue(origin.y + dy), bottom - 32);
+            next.y = top;
+            next.h = bottom - top;
+        }
+        if (handle.includes('s')) {
+            next.h = Math.max(32, snapValue(origin.h + dy));
+        }
+
+        return next;
+    };
+
     const handleDragMove = (event: ReactPointerEvent<HTMLElement>): void => {
         const drag = dragRef.current;
         if (!drag) {
@@ -149,31 +196,14 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
         }
         const dx = (event.clientX - drag.startX) / factor;
         const dy = (event.clientY - drag.startY) / factor;
-        const snap = document.canvas.snapToGrid;
-        const grid = document.canvas.gridSize;
-        const next: Geometry = { ...drag.origin };
+        const next: Geometry = drag.mode === 'move'
+            ? {
+                ...drag.origin,
+                x: applySnap(drag.origin.x + dx, document.canvas.gridSize, document.canvas.snapToGrid),
+                y: applySnap(drag.origin.y + dy, document.canvas.gridSize, document.canvas.snapToGrid),
+            }
+            : resizeGeometry(drag.origin, drag.handle, dx, dy);
 
-        if (drag.mode === 'move') {
-            next.x = applySnap(drag.origin.x + dx, grid, snap);
-            next.y = applySnap(drag.origin.y + dy, grid, snap);
-        } else {
-            if (drag.handle.includes('w')) {
-                next.x = applySnap(drag.origin.x + dx, grid, snap);
-                next.w = applySnap(drag.origin.w - dx, grid, snap);
-            }
-            if (drag.handle.includes('e')) {
-                next.w = applySnap(drag.origin.w + dx, grid, snap);
-            }
-            if (drag.handle.includes('n')) {
-                next.y = applySnap(drag.origin.y + dy, grid, snap);
-                next.h = applySnap(drag.origin.h - dy, grid, snap);
-            }
-            if (drag.handle.includes('s')) {
-                next.h = applySnap(drag.origin.h + dy, grid, snap);
-            }
-        }
-        next.w = Math.max(40, next.w);
-        next.h = Math.max(32, next.h);
         previewRef.current = next;
         setPreview(next);
     };
@@ -192,7 +222,10 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
         }
     };
 
-    const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
+    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+        if (event.target !== event.currentTarget) {
+            return;
+        }
         if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             onSelect(node.id);
@@ -219,7 +252,7 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
             return;
         }
         const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
-        if (!arrows.includes(event.key) || !canEdit || node.locked) {
+        if (!arrows.includes(event.key) || !canEdit || node.locked || stacked) {
             return;
         }
         event.preventDefault();
@@ -240,12 +273,25 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
         persist(next);
     };
 
+    const handleResizeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, handle: string): void => {
+        const arrows = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+        if (!arrows.includes(event.key) || !canEdit || node.locked || stacked) {
+            return;
+        }
+        event.preventDefault();
+        const step = (document.canvas.snapToGrid ? document.canvas.gridSize : 8) * (event.shiftKey ? 4 : 1);
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+        persist(resizeGeometry(geometry, handle, dx, dy));
+    };
+
     const handleClasses = ['nw', 'ne', 'sw', 'se'];
 
     return (
         <div
             className={[
                 'ed-canvas-node',
+                stacked ? 'is-stacked' : '',
                 isSelected ? 'is-selected' : '',
                 node.visible ? '' : 'is-hidden',
                 isHiddenHere ? 'is-hidden-here' : '',
@@ -254,45 +300,70 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
             ]
                 .filter(Boolean)
                 .join(' ')}
-            style={{ left: active.x, top: active.y, width: active.w, minHeight: active.h }}
+            style={stacked
+                ? { minHeight: 0 }
+                : { left: active.x, top: active.y, width: active.w, height: active.h }}
             data-node-type={node.type}
         >
-            <button
-                type="button"
+            <div
                 className="ed-canvas-node__surface"
-                aria-pressed={isSelected}
-                aria-label={`${node.name} — ${nodeTypeLabel(node.type)}${node.locked ? ', заблокирован' : ''}. Стрелки — переместить, Shift+стрелки — изменить размер, Alt+стрелки — порядок.`}
+                role="group"
+                tabIndex={0}
+                aria-label={`${node.name} — ${nodeTypeLabel(node.type)}${node.locked ? ', заблокирован' : ''}. ${stacked ? 'Потоковая раскладка' : 'Стрелки — переместить, Shift+стрелки — изменить размер'}, Alt+стрелки — порядок.`}
                 onClick={() => onSelect(node.id)}
-                onPointerDown={(event) => startDrag(event, 'move', '')}
-                onPointerMove={handleDragMove}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                onLostPointerCapture={endDrag}
                 onKeyDown={handleKeyDown}
             >
+                <button
+                    type="button"
+                    className="ed-sr-only"
+                    aria-pressed={isSelected}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onSelect(node.id);
+                    }}
+                >
+                    {`Выбрать ${node.name}`}
+                </button>
                 <span className="ed-canvas-node__label">
+                    {!stacked && canEdit && !node.locked ? (
+                        <button
+                            type="button"
+                            className="ed-canvas-node__drag"
+                            aria-label={`Переместить ${node.name} за ручку`}
+                            title="Переместить блок"
+                            onPointerDown={(event) => startDrag(event, 'move', '')}
+                            onPointerMove={handleDragMove}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
+                            onLostPointerCapture={endDrag}
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            <Icon name="grip" />
+                        </button>
+                    ) : null}
                     {nodeTypeLabel(node.type)}
                     {isHiddenHere ? <span className="ed-canvas-node__hidden-tag">скрыт на {device}</span> : null}
                 </span>
-                <span className="ed-canvas-node__text">{nodePreview(node)}</span>
-            </button>
-            {isSelected && canEdit && !node.locked
+                <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} compact />
+            </div>
+            {isSelected && canEdit && !node.locked && !stacked
                 ? handleClasses.map((handle) => (
                       <button
                           key={handle}
                           type="button"
                           className={`ed-resize ed-resize--${handle}`}
-                          aria-label={`Изменить размер: ${handle}`}
+                          aria-label={`Изменить размер ${node.name}: ${handle}. Стрелки — изменить, Shift+стрелки — крупнее.`}
                           onPointerDown={(event) => startDrag(event, 'resize', handle)}
                           onPointerMove={handleDragMove}
                           onPointerUp={endDrag}
                           onPointerCancel={endDrag}
                           onLostPointerCapture={endDrag}
+                          onKeyDown={(event) => handleResizeKeyDown(event, handle)}
                       />
                   ))
                 : null}
             {canContain(node) && node.children.length > 0 ? (
-                <div className="ed-canvas-node__children">
+                <div className={stacked ? 'ed-canvas-node__children is-stacked' : 'ed-canvas-node__children'}>
                     {node.children.map((child, childIndex) => (
                         <CanvasNode
                             key={child.id}
@@ -304,6 +375,7 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
                             zoom={zoom}
                             selectedId={selectedId}
                             canEdit={canEdit}
+                            stacked={stacked}
                             onSelect={onSelect}
                             onUpdateNode={onUpdateNode}
                             onDelete={onDelete}
@@ -335,19 +407,43 @@ export function Canvas({
     const [dropId, setDropId] = useState<string | null>(null);
     const width = deviceWidth(document, device);
     const factor = zoom / 100;
-    const stageStyle = {
-        width: `${Math.round(width * factor)}px`,
-        height: `${Math.round(document.canvas.minHeight * factor)}px`,
-    };
+    const stacked = isStackedDevice(device);
+    const stageStyle: CSSProperties = stacked
+        ? {
+            width: `${width}px`,
+            minHeight: `${document.canvas.minHeight}px`,
+        }
+        : {
+            width: `${Math.round(width * factor)}px`,
+            height: `${Math.round(document.canvas.minHeight * factor)}px`,
+        };
     const innerStyle = {
         ...pageBackgroundStyle(document.background),
         width: `${width}px`,
         minHeight: `${document.canvas.minHeight}px`,
-        transform: `scale(${factor})`,
-        ['--ed-grid-size' as string]: `${document.canvas.gridSize * factor}px`,
+        ...(stacked ? {} : { transform: `scale(${factor})` }),
+        ['--ed-grid-size' as string]: `${document.canvas.gridSize * (stacked ? 1 : factor)}px`,
     } as CSSProperties;
 
+    const editText = (id: string, key: string, value: string): void => {
+        if (!canEdit) {
+            return;
+        }
+        const textKeys = key === 'content' || key === 'text' || key === 'title';
+        onUpdateNode(id, {
+            props: {
+                [key]: value === '' ? undefined : value,
+                ...(textKeys ? { html: undefined } : {}),
+            },
+            coalesceKey: `inline:${key}`,
+            coalesceAt: Date.now(),
+        });
+    };
+
     const handleSectionKeyDown = (event: ReactKeyboardEvent<HTMLElement>, node: PageNode, index: number): void => {
+        if (event.target !== event.currentTarget) {
+            return;
+        }
         if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) {
             return;
         }
@@ -371,24 +467,32 @@ export function Canvas({
 
     const handleDrop = (event: ReactDragEvent<HTMLElement>, index: number): void => {
         event.preventDefault();
+        event.stopPropagation();
         const draggedId = event.dataTransfer.getData('text/plain') || dragId;
         const target = root.children[index];
         setDragId(null);
         setDropId(null);
-        if (!draggedId || !target || isDescendant(document, draggedId, target.id)) {
+        if (!draggedId || (target && isDescendant(document, draggedId, target.id))) {
             return;
         }
         const draggedIndex = root.children.findIndex((child) => child.id === draggedId);
-        onMove(draggedId, root.id, draggedIndex !== -1 && draggedIndex < index ? index - 1 : index);
+        const finalIndex = target
+            ? (draggedIndex !== -1 && draggedIndex < index ? index - 1 : index)
+            : root.children.length - (draggedIndex !== -1 ? 1 : 0);
+        onMove(draggedId, root.id, finalIndex);
     };
 
     return (
         <div className="ed-canvas-shell">
-            <CanvasBar document={document} device={device} zoom={zoom} onSetDevice={onSetDevice} onSetZoom={onSetZoom} onUpdateCanvas={onUpdateCanvas} />
+            <CanvasBar document={document} device={device} zoom={zoom} canEdit={canEdit} onSetDevice={onSetDevice} onSetZoom={onSetZoom} onUpdateCanvas={onUpdateCanvas} />
             {document.mode === 'canvas' ? (
                 <div className="ed-canvas-scroll">
-                    <div className="ed-stage" style={stageStyle}>
-                        <div className={document.canvas.snapToGrid ? 'ed-stage__inner has-grid' : 'ed-stage__inner'} style={innerStyle}>
+                    <div className={stacked ? 'ed-stage is-stacked' : 'ed-stage'} style={stageStyle}>
+                        <div className={[
+                            'ed-stage__inner',
+                            stacked ? 'is-stacked' : '',
+                            document.canvas.snapToGrid && !stacked ? 'has-grid' : '',
+                        ].filter(Boolean).join(' ')} style={innerStyle}>
                             {root.children.map((node, index) => (
                                 <CanvasNode
                                     key={node.id}
@@ -400,6 +504,7 @@ export function Canvas({
                                     zoom={zoom}
                                     selectedId={selectedId}
                                     canEdit={canEdit}
+                                    stacked={stacked}
                                     onSelect={onSelect}
                                     onUpdateNode={onUpdateNode}
                                     onDelete={onDelete}
@@ -428,23 +533,26 @@ export function Canvas({
                                         .join(' ')}
                                     aria-label={node.name}
                                     tabIndex={0}
-                                    draggable={canEdit && !node.locked}
                                     onFocus={() => onSelect(node.id)}
                                     onKeyDown={(event) => handleSectionKeyDown(event, node, index)}
-                                    onDragStart={(event) => handleDragStart(event, node)}
                                     onDragOver={(event) => {
                                         if (dragId && dragId !== node.id) {
                                             event.preventDefault();
+                                            event.stopPropagation();
                                             setDropId(node.id);
                                         }
                                     }}
                                     onDrop={(event) => handleDrop(event, index)}
-                                    onDragEnd={() => {
-                                        setDragId(null);
-                                        setDropId(null);
-                                    }}
                                 >
-                                    <div className="ed-section-card__head">
+                                    <div
+                                        className="ed-section-card__head"
+                                        draggable={canEdit && !node.locked}
+                                        onDragStart={(event) => handleDragStart(event, node)}
+                                        onDragEnd={() => {
+                                            setDragId(null);
+                                            setDropId(null);
+                                        }}
+                                    >
                                         <span className="ed-section-card__grip" aria-hidden="true">
                                             <Icon name="grip" />
                                         </span>
@@ -452,7 +560,9 @@ export function Canvas({
                                         <h2 className="ed-section-card__name">{node.name}</h2>
                                         <span className="ed-section-card__count">{node.children.length} влож.</span>
                                     </div>
-                                    <p className="ed-section-card__preview">{nodePreview(node)}</p>
+                                    <div className="ed-section-card__preview-wrap" draggable={false} onDragStart={(event) => event.stopPropagation()}>
+                                        <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} />
+                                    </div>
                                     {node.children.length > 0 ? (
                                         <ul className="ed-section-card__children">
                                             {node.children.map((child) => (
@@ -460,11 +570,15 @@ export function Canvas({
                                                     <button
                                                         type="button"
                                                         className={selectedId === child.id ? 'is-selected' : ''}
+                                                        draggable={false}
                                                         onClick={() => onSelect(child.id)}
                                                     >
                                                         <span aria-hidden="true">↳</span> {child.name}
                                                         <span className="ed-section-card__child-type">{nodeTypeLabel(child.type)}</span>
                                                     </button>
+                                                    <div className="ed-section-card__child-preview" draggable={false} onDragStart={(event) => event.stopPropagation()}>
+                                                        <NodePreview node={child} device={device} canEdit={canEdit} onEditText={editText} compact />
+                                                    </div>
                                                 </li>
                                             ))}
                                         </ul>
@@ -472,6 +586,23 @@ export function Canvas({
                                 </section>
                             ))
                         )}
+                        {canEdit ? (
+                            <div
+                                className={dropId === END_DROP_ID ? 'ed-section-card__drop-zone is-drop' : 'ed-section-card__drop-zone'}
+                                aria-hidden="true"
+                                onDragOver={(event) => {
+                                    if (dragId) {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        setDropId(END_DROP_ID);
+                                    }
+                                }}
+                                onDragLeave={() => setDropId((current) => (current === END_DROP_ID ? null : current))}
+                                onDrop={(event) => handleDrop(event, root.children.length)}
+                            >
+                                {dragId ? 'Перетащите сюда, чтобы поставить после всех блоков' : ''}
+                            </div>
+                        ) : null}
                     </div>
                 </div>
             )}

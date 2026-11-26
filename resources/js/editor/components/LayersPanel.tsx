@@ -34,7 +34,8 @@ export function LayersPanel({
     onDelete,
     onMove,
 }: LayersPanelProps) {
-    const [expanded, setExpanded] = useState<Record<string, boolean>>(() => ({ [rootNode(document).id]: true }));
+    const root = rootNode(document);
+    const [expanded, setExpanded] = useState<Record<string, boolean>>(() => ({ [root.id]: true }));
     const [focusedId, setFocusedId] = useState(selectedId);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [renameValue, setRenameValue] = useState('');
@@ -42,7 +43,10 @@ export function LayersPanel({
     const [dropTarget, setDropTarget] = useState<{ id: string; position: DropPosition } | null>(null);
     const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-    const root = rootNode(document);
+    useEffect(() => {
+        setExpanded({ [root.id]: true });
+    }, [root.id]);
+
     const flat = useMemo(() => {
         const rows: FlatRow[] = [];
         const walk = (nodes: PageNode[], parentId: string | null, depth: number): void => {
@@ -163,7 +167,18 @@ export function LayersPanel({
         }
     };
 
+    const positionForDrop = (event: ReactDragEvent<HTMLDivElement>, node: PageNode): DropPosition => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const relativeY = rect.height === 0 ? 0.5 : (event.clientY - rect.top) / rect.height;
+        if (!canContain(node) || node.locked) {
+            return relativeY < 0.5 ? 'before' : 'after';
+        }
+
+        return relativeY < 0.3 ? 'before' : relativeY > 0.7 ? 'after' : 'inside';
+    };
+
     const handleDragStart = (event: ReactDragEvent<HTMLDivElement>, node: PageNode): void => {
+        event.stopPropagation();
         if (!canEdit || node.locked || node.id === root.id) {
             event.preventDefault();
 
@@ -174,28 +189,24 @@ export function LayersPanel({
         setDraggingId(node.id);
     };
 
-    const handleDragOver = (event: ReactDragEvent<HTMLDivElement>, node: PageNode, parentId: string | null): void => {
+    const handleDragOver = (event: ReactDragEvent<HTMLDivElement>, node: PageNode): void => {
         if (!draggingId || draggingId === node.id || isDescendant(document, draggingId, node.id)) {
             return;
         }
         event.preventDefault();
+        event.stopPropagation();
         event.dataTransfer.dropEffect = 'move';
-        const rect = event.currentTarget.getBoundingClientRect();
-        const relativeY = (event.clientY - rect.top) / rect.height;
-        let position: DropPosition = relativeY < 0.3 ? 'before' : relativeY > 0.7 ? 'after' : 'inside';
-        if (!canContain(node) || node.locked) {
-            position = relativeY < 0.5 ? 'before' : 'after';
-        }
-        setDropTarget({ id: node.id, position });
+        setDropTarget({ id: node.id, position: positionForDrop(event, node) });
     };
 
     const handleDrop = (event: ReactDragEvent<HTMLDivElement>, node: PageNode, parentId: string | null): void => {
         event.preventDefault();
+        event.stopPropagation();
         const draggedId = event.dataTransfer.getData('text/plain') || draggingId;
-        const target = dropTarget;
+        const target = { id: node.id, position: positionForDrop(event, node) };
         setDraggingId(null);
         setDropTarget(null);
-        if (!draggedId || !target || draggedId === node.id || isDescendant(document, draggedId, node.id)) {
+        if (!draggedId || draggedId === node.id || isDescendant(document, draggedId, node.id)) {
             return;
         }
         if (target.position === 'inside') {
@@ -249,10 +260,14 @@ export function LayersPanel({
                     onClick={() => onSelect(node.id)}
                     onKeyDown={(event) => handleKeyDown(event, row)}
                     onDragStart={(event) => handleDragStart(event, node)}
-                    onDragOver={(event) => handleDragOver(event, node, parentId)}
-                    onDragLeave={() => setDropTarget((current) => (current?.id === node.id ? null : current))}
+                    onDragOver={(event) => handleDragOver(event, node)}
+                    onDragLeave={(event) => {
+                        event.stopPropagation();
+                        setDropTarget((current) => (current?.id === node.id ? null : current));
+                    }}
                     onDrop={(event) => handleDrop(event, node, parentId)}
-                    onDragEnd={() => {
+                    onDragEnd={(event) => {
+                        event.stopPropagation();
                         setDraggingId(null);
                         setDropTarget(null);
                     }}
@@ -277,9 +292,11 @@ export function LayersPanel({
                             className="ed-tree__rename"
                             value={renameValue}
                             autoFocus
+                            draggable={false}
                             aria-label="Новое имя слоя"
                             onChange={(event) => setRenameValue(event.target.value)}
                             onClick={(event) => event.stopPropagation()}
+                            onPointerDown={(event) => event.stopPropagation()}
                             onBlur={commitRename}
                             onKeyDown={(event) => {
                                 event.stopPropagation();

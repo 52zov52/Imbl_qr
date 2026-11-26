@@ -77,12 +77,18 @@ final class SafeUrl
         $parts = parse_url($url);
         $host = strtolower($parts['host'] ?? '');
         parse_str($parts['query'] ?? '', $query);
-        $path = trim($parts['path'] ?? '', '/');
+        $segments = array_values(array_filter(
+            explode('/', trim($parts['path'] ?? '', '/')),
+            static fn (string $segment): bool => $segment !== '',
+        ));
 
         if (str_contains($host, 'youtu')) {
-            $id = $host === 'youtu.be'
-                ? $path
-                : (string) ($query['v'] ?? '');
+            $id = match (true) {
+                $host === 'youtu.be' => $segments[0] ?? '',
+                ($segments[0] ?? '') === 'embed' || ($segments[0] ?? '') === 'shorts' => $segments[1] ?? '',
+                ($segments[1] ?? '') === 'embed' => $segments[2] ?? '',
+                default => (string) ($query['v'] ?? ''),
+            };
             if (! preg_match('/^[A-Za-z0-9_-]{6,20}$/', $id)) {
                 return null;
             }
@@ -91,23 +97,55 @@ final class SafeUrl
         }
 
         if (str_contains($host, 'vimeo.com')) {
-            if (! preg_match('/^\d{4,12}$/', $path)) {
+            $id = ($segments[0] ?? '') === 'video' ? ($segments[1] ?? '') : ($segments[0] ?? '');
+            if (! preg_match('/^\d{4,12}$/', $id)) {
                 return null;
             }
 
-            return 'https://player.vimeo.com/video/'.$path;
+            return 'https://player.vimeo.com/video/'.$id;
         }
 
         if (str_contains($host, 'rutube.ru')) {
-            if (! str_starts_with($path, 'video/')) {
-                return null;
-            }
-            $id = substr($path, 6);
+            $id = match (true) {
+                ($segments[0] ?? '') === 'video' => $segments[1] ?? '',
+                ($segments[1] ?? '') === 'embed' && ($segments[0] ?? '') === 'play' => $segments[2] ?? '',
+                default => '',
+            };
             if (! preg_match('/^[A-Za-z0-9_-]{6,40}$/', $id)) {
                 return null;
             }
 
             return 'https://rutube.ru/play/embed/'.rawurlencode($id);
+        }
+
+        if (in_array($host, ['vk.com', 'www.vk.com'], true)) {
+            $queryValue = static fn (mixed $value): string => is_string($value) ? $value : '';
+            $oid = null;
+            $id = null;
+            $first = $segments[0] ?? '';
+
+            if ($first === 'video_ext.php') {
+                $oid = $queryValue($query['oid'] ?? null);
+                $id = $queryValue($query['id'] ?? null);
+            } elseif ($first === 'video.php') {
+                $video = $queryValue($query['v'] ?? null);
+                if (preg_match('/^video(-?\d+)_(\d+)$/', $video, $matches) === 1) {
+                    $oid = $matches[1];
+                    $id = $matches[2];
+                }
+            } elseif (preg_match('/^video(-?\d+)_(\d+)$/', $first, $matches) === 1) {
+                $oid = $matches[1];
+                $id = $matches[2];
+            }
+
+            if (! is_string($oid)
+                || ! is_string($id)
+                || preg_match('/^-?\d{1,12}$/', $oid) !== 1
+                || preg_match('/^\d{1,12}$/', $id) !== 1) {
+                return null;
+            }
+
+            return 'https://vk.com/video_ext.php?oid='.rawurlencode($oid).'&id='.rawurlencode($id);
         }
 
         return null;

@@ -7,16 +7,21 @@ use App\Http\Requests\StoreTemplateRequest;
 use App\Models\PageTemplate;
 use App\Services\AuditService;
 use App\Support\PageDocument;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 final class TemplateController extends Controller
 {
+    use AuthorizesRequests;
+
     public function __construct(private AuditService $audit) {}
 
     public function index(): View
     {
+        $this->authorize('viewAny', PageTemplate::class);
+
         return view('admin.templates.index', [
             'templates' => PageTemplate::query()->orderBy('sort_order')->get(),
         ]);
@@ -24,6 +29,8 @@ final class TemplateController extends Controller
 
     public function create(): View
     {
+        $this->authorize('create', PageTemplate::class);
+
         return view('admin.templates.create', [
             'document' => PageDocument::empty(),
         ]);
@@ -31,6 +38,8 @@ final class TemplateController extends Controller
 
     public function store(StoreTemplateRequest $request): RedirectResponse
     {
+        $this->authorize('create', PageTemplate::class);
+
         $document = PageDocument::normalize($request->input('document'));
         $name = (string) $request->input('name');
 
@@ -40,8 +49,9 @@ final class TemplateController extends Controller
             'description' => $request->input('description'),
             'category' => $request->input('category'),
             'document' => $document,
+            'preview_path' => $request->input('preview_path'),
             'is_system' => false,
-            'is_active' => true,
+            'is_active' => $request->boolean('is_active', true),
             'created_by' => $request->user()?->id,
             'sort_order' => (int) $request->input('sort_order', 0),
         ]);
@@ -53,6 +63,8 @@ final class TemplateController extends Controller
 
     public function edit(PageTemplate $template): View
     {
+        $this->authorize('view', $template);
+
         return view('admin.templates.edit', [
             'template' => $template,
             'document' => PageDocument::normalize($template->document),
@@ -61,10 +73,14 @@ final class TemplateController extends Controller
 
     public function update(StoreTemplateRequest $request, PageTemplate $template): RedirectResponse
     {
+        $this->authorize('update', $template);
+
         $template->name = $request->input('name');
         $template->description = $request->input('description');
         $template->category = $request->input('category');
         $template->document = PageDocument::normalize($request->input('document'));
+        $template->preview_path = $request->input('preview_path');
+        $template->is_active = $request->boolean('is_active', true);
         $template->sort_order = (int) $request->input('sort_order', 0);
         $template->save();
 
@@ -75,9 +91,7 @@ final class TemplateController extends Controller
 
     public function destroy(PageTemplate $template): RedirectResponse
     {
-        if ($template->is_system) {
-            return back()->with('error', 'Системный шаблон нельзя удалить.');
-        }
+        $this->authorize('delete', $template);
 
         $this->audit->log('template.deleted', PageTemplate::class, $template->id, 'Удалён шаблон '.$template->name);
         $template->delete();

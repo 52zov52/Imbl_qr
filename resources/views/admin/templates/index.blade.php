@@ -6,7 +6,7 @@
     <div class="page-head">
         <div class="page-head__title">
             <h2>Шаблоны страниц</h2>
-            <p class="page-head__subtitle">Шаблон задаёт структуру нового документа страницы.</p>
+            <p class="page-head__subtitle">Шаблон задаёт структуру нового документа страницы. Системные дизайны доступны только для чтения.</p>
         </div>
         <div class="page-head__actions">
             <a class="btn btn--primary" href="{{ route('admin.templates.create') }}">Создать шаблон</a>
@@ -21,9 +21,11 @@
                     <caption class="table-caption">Шаблоны в порядке сортировки</caption>
                     <thead>
                         <tr>
+                            <th scope="col">Предпросмотр</th>
                             <th scope="col">Название</th>
                             <th scope="col">Категория</th>
                             <th scope="col">Описание</th>
+                            <th scope="col">Блоков</th>
                             <th scope="col">Тип</th>
                             <th scope="col">Порядок</th>
                             <th scope="col">Действия</th>
@@ -33,11 +35,19 @@
                         @foreach ($templates as $template)
                             <tr>
                                 <td>
+                                    @if ($template->preview_path)
+                                        <img class="template-thumb" src="{{ $template->preview_path }}" alt="Предпросмотр шаблона «{{ $template->name }}»" width="96" height="54">
+                                    @else
+                                        <span class="muted">—</span>
+                                    @endif
+                                </td>
+                                <td>
                                     <a class="table__title" href="{{ route('admin.templates.edit', $template) }}">{{ $template->name }}</a>
                                     <span class="muted small mono">{{ $template->slug }}</span>
                                 </td>
                                 <td>{{ $template->category ?: '—' }}</td>
                                 <td>{{ $template->description ?: '—' }}</td>
+                                <td class="mono">{{ \App\Support\PageDocument::nodeCount($template->document) }}</td>
                                 <td>
                                     <span class="badge badge--neutral">{{ $template->is_system ? 'Системный' : 'Пользовательский' }}</span>
                                     @if ($template->is_active)
@@ -49,7 +59,9 @@
                                 <td class="mono">{{ (int) $template->sort_order }}</td>
                                 <td>
                                     <div class="actions">
-                                        <a class="btn btn--sm" href="{{ route('admin.templates.edit', $template) }}">Изменить</a>
+                                        <a class="btn btn--sm" href="{{ route('admin.templates.edit', $template) }}">
+                                            {{ $template->is_system ? 'Просмотр' : 'Изменить' }}
+                                        </a>
                                         @if (! $template->is_system)
                                             <form method="POST" action="{{ route('admin.templates.destroy', $template) }}" onsubmit="return confirm('Удалить шаблон?');">
                                                 @csrf

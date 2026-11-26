@@ -38,9 +38,21 @@ final class PagePolicy
         return $this->isAdmin($user);
     }
 
+    public function duplicate(User $user, Page $page): bool
+    {
+        return $this->isAdmin($user);
+    }
+
     public function restore(User $user, Page $page): bool
     {
         return $this->isAdmin($user);
+    }
+
+    public function forceDelete(User $user, Page $page): bool
+    {
+        return $user->role === UserRole::SuperAdmin
+            && ! $user->isBlocked()
+            && ! (bool) $user->must_change_password;
     }
 
     private function isAdmin(User $user): bool

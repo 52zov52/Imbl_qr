@@ -10,13 +10,50 @@ final class PageDocument
 
     public const MAX_DEPTH = 12;
 
+    public const MAX_VARIANTS = 20;
+
     private const TYPES = [
         'root', 'section', 'column', 'heading', 'text', 'quote', 'list', 'callout',
         'image', 'gallery', 'slider', 'video', 'audio', 'document', 'button',
         'card', 'accordion', 'divider', 'icon', 'spacer', 'map', 'embed', 'group',
     ];
 
-    private const TEXT_TYPES = ['heading', 'text', 'quote', 'callout', 'button', 'card', 'accordion', 'list'];
+    /** @var array<string, list<string>> */
+    private const PROP_ALLOWLISTS = [
+        'root' => ['background'],
+        'section' => ['title', 'background'],
+        'column' => ['background'],
+        'group' => ['background'],
+        'heading' => ['content', 'html', 'level'],
+        'text' => ['content', 'html'],
+        'quote' => ['content', 'html', 'cite'],
+        'list' => ['content', 'html', 'items', 'ordered'],
+        'callout' => ['title', 'content', 'html', 'tone'],
+        'image' => ['src', 'imageUrl', 'alt', 'caption', 'fit', 'radius', 'width', 'height', 'loading', 'variants', 'imageVariants', 'href'],
+        'gallery' => ['items', 'columns', 'caption'],
+        'slider' => ['slides', 'items', 'caption'],
+        'video' => ['src', 'embedUrl', 'poster', 'provider', 'title', 'caption', 'variants', 'mimeType'],
+        'audio' => ['src', 'caption', 'controls'],
+        'document' => ['src', 'label', 'caption', 'files'],
+        'button' => ['label', 'text', 'href', 'url', 'variant', 'targetBlank', 'icon'],
+        'card' => ['title', 'subtitle', 'content', 'html', 'href', 'icon', 'background'],
+        'accordion' => ['title', 'content', 'html', 'items'],
+        'divider' => ['orientation', 'label'],
+        'icon' => ['name', 'size', 'color', 'label'],
+        'spacer' => ['height'],
+        'map' => ['address', 'src', 'title'],
+        'embed' => ['src', 'embedUrl', 'title', 'aspect'],
+    ];
+
+    private const ITEM_KEYS = [
+        'src', 'url', 'href', 'poster', 'imageUrl', 'alt', 'caption', 'title',
+        'text', 'label', 'content', 'html', 'icon', 'description', 'fit',
+        'radius', 'width', 'height', 'variants', 'imageVariants',
+    ];
+
+    private const URL_KEYS = ['href', 'url', 'src', 'poster', 'embedUrl', 'imageUrl'];
+
+    private const VARIANT_WIDTHS = ['thumb' => 320, 'sm' => 640, 'md' => 1024, 'lg' => 1600];
 
     private const DANGEROUS_KEYS = ['__proto__', 'constructor', 'prototype'];
 
@@ -38,6 +75,11 @@ final class PageDocument
                 'locked' => false,
                 'styles' => [],
                 'props' => [],
+                'responsive' => [
+                    'desktop' => [],
+                    'tablet' => [],
+                    'mobile' => [],
+                ],
                 'children' => [],
             ]],
         ];
@@ -94,7 +136,12 @@ final class PageDocument
             $root['children'] = $normalizedNodes;
             $result['nodes'] = [$root];
         } else {
-            $result['nodes'] = [$normalizedNodes[0]];
+            $root = $normalizedNodes[0];
+            $siblings = array_slice($normalizedNodes, 1);
+            if ($siblings !== []) {
+                $root['children'] = array_merge($root['children'], $siblings);
+            }
+            $result['nodes'] = [$root];
         }
 
         return $result;
@@ -193,28 +240,38 @@ final class PageDocument
     /** @return array<string, mixed> */
     private static function normalizeProps(string $type, array $props): array
     {
+        $allowed = self::PROP_ALLOWLISTS[$type] ?? [];
         $result = [];
         foreach ($props as $key => $value) {
             if (! is_string($key) || in_array(strtolower($key), self::DANGEROUS_KEYS, true)) {
                 continue;
             }
 
-            if (! preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/', $key)) {
+            if (! preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/', $key) || ! in_array($key, $allowed, true)) {
                 continue;
             }
 
-            $result[$key] = match ($key) {
-                'html', 'content' => in_array($type, self::TEXT_TYPES, true)
-                    ? RichTextSanitizer::clean(is_string($value) ? $value : '')
-                    : mb_substr(self::stringValue($value), 0, 2000),
-                'href', 'url', 'src', 'poster', 'embedUrl', 'imageUrl' => SafeUrl::sanitize(is_string($value) ? $value : null),
-                'background' => self::normalizeBackground(is_array($value) ? $value : []),
-                'items', 'slides', 'files' => self::normalizeItems(is_array($value) ? $value : []),
+            $result[$key] = match (true) {
+                $key === 'html' || $key === 'content' => RichTextSanitizer::clean(self::stringValue($value)),
+                in_array($key, self::URL_KEYS, true) => self::normalizeUrl($type, $key, $value),
+                $key === 'background' => self::normalizeBackground(is_array($value) ? $value : []),
+                $key === 'items' || $key === 'slides' || $key === 'files' => self::normalizeItems(is_array($value) ? $value : []),
+                $key === 'variants' || $key === 'imageVariants' => self::normalizeVariantMap($value),
                 default => self::normalizeScalar($value),
             };
         }
 
         return $result;
+    }
+
+    private static function normalizeUrl(string $type, string $key, mixed $value): ?string
+    {
+        $url = SafeUrl::sanitize(is_string($value) ? $value : null);
+        if ($url === null || ! in_array($type, ['video', 'embed'], true) || ! in_array($key, ['src', 'embedUrl'], true)) {
+            return $url;
+        }
+
+        return SafeUrl::embedUrl($url) ?? $url;
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -232,11 +289,55 @@ final class PageDocument
                     continue;
                 }
 
-                $normalized[$key] = in_array($key, ['src', 'url', 'href', 'poster'], true)
-                    ? SafeUrl::sanitize(is_string($value) ? $value : null)
-                    : self::normalizeScalar($value);
+                if (! preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/', $key) || ! in_array($key, self::ITEM_KEYS, true)) {
+                    continue;
+                }
+
+                $normalized[$key] = match (true) {
+                    $key === 'html' || $key === 'content' => RichTextSanitizer::clean(self::stringValue($value)),
+                    in_array($key, self::URL_KEYS, true) => SafeUrl::sanitize(is_string($value) ? $value : null),
+                    $key === 'variants' || $key === 'imageVariants' => self::normalizeVariantMap($value),
+                    default => self::normalizeScalar($value),
+                };
             }
             $result[] = $normalized;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Variant keys are canonicalized to width descriptors where possible; sd/hd
+     * video variants keep their names so the renderer can emit extra sources.
+     *
+     * @return array<string, string>
+     */
+    private static function normalizeVariantMap(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $result = [];
+        foreach (array_slice($value, 0, self::MAX_VARIANTS, true) as $key => $url) {
+            $safeUrl = SafeUrl::sanitize(is_string($url) ? $url : null);
+            if ($safeUrl === null) {
+                continue;
+            }
+
+            $name = strtolower((string) $key);
+            if (ctype_digit($name)) {
+                $descriptor = (string) (int) $name;
+            } else {
+                $descriptor = self::VARIANT_WIDTHS[$name] ?? $name;
+            }
+
+            if (preg_match('/^[a-z0-9_]{1,20}$/', $descriptor) !== 1
+                && preg_match('/^\d+(?:\.\d+)?x$/', $descriptor) !== 1) {
+                continue;
+            }
+
+            $result[$descriptor] = $safeUrl;
         }
 
         return $result;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { BLOCK_GROUPS, type NodeType, type SaveState } from '../types';
 import { nodeTypeLabel } from '../store';
 
@@ -17,16 +17,21 @@ const ICON_PATHS: Record<string, string[]> = {
     close: ['M6 6l12 12', 'M18 6 6 18'],
     panels: ['M3 4h18v16H3z', 'M9 4v16', 'M15 4v16'],
     check: ['m4 12 5 5L20 6'],
+    info: ['M12 4h.01', 'M12 10v10', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z'],
     alert: ['M12 3 2 21h20L12 3Z', 'M12 9v5', 'M12 17h.01'],
     search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'm20 20-4-4'],
     external: ['M14 4h6v6', 'M20 4 12 12', 'M18 14v6H4V6h6'],
     chevron: ['m9 6 6 6-6 6'],
     grip: ['M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01'],
+    play: ['m8 5 11 7-11 7V5Z'],
+    reset: ['M4 12a8 8 0 1 0 3-6.2', 'M4 4v5h5'],
 };
 
 export type IconName = keyof typeof ICON_PATHS;
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
+    const paths = ICON_PATHS[name] ?? ICON_PATHS.info ?? [];
+
     return (
         <svg
             className={className}
@@ -38,7 +43,7 @@ export function Icon({ name, className }: { name: IconName; className?: string }
             strokeLinejoin="round"
             aria-hidden="true"
         >
-            {ICON_PATHS[name].map((path, index) => (
+            {paths.map((path, index) => (
                 <path key={index} d={path} />
             ))}
         </svg>
@@ -52,6 +57,7 @@ export interface ToolbarProps {
     canUndo: boolean;
     canRedo: boolean;
     canEdit: boolean;
+    canReset: boolean;
     showLayers: boolean;
     showInspector: boolean;
     onToggleLayers(): void;
@@ -60,8 +66,12 @@ export interface ToolbarProps {
     onAddBlock(type: NodeType): void;
     onUndo(): void;
     onRedo(): void;
+    onDuplicate(): void;
+    onResetDraft(): void;
     onSave(): void;
 }
+
+const PALETTE_TYPES: NodeType[] = BLOCK_GROUPS.flatMap((group) => group.types);
 
 export function Toolbar({
     title,
@@ -70,6 +80,7 @@ export function Toolbar({
     canUndo,
     canRedo,
     canEdit,
+    canReset,
     showLayers,
     showInspector,
     onToggleLayers,
@@ -78,17 +89,21 @@ export function Toolbar({
     onAddBlock,
     onUndo,
     onRedo,
+    onDuplicate,
+    onResetDraft,
     onSave,
 }: ToolbarProps) {
     const [menuOpen, setMenuOpen] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(0);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
+    const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
     useEffect(() => {
         if (!menuOpen) {
             return;
         }
-        menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+        itemRefs.current[activeIndex]?.focus();
         const closeOnOutside = (event: PointerEvent): void => {
             const target = event.target as Node;
             if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) {
@@ -108,12 +123,30 @@ export function Toolbar({
             document.removeEventListener('pointerdown', closeOnOutside);
             document.removeEventListener('keydown', closeOnEscape);
         };
-    }, [menuOpen]);
+    }, [menuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const insert = (type: NodeType): void => {
         onAddBlock(type);
         setMenuOpen(false);
         buttonRef.current?.focus();
+    };
+
+    const handlePaletteKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void => {
+        let next = index;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+            next = (index + 1) % PALETTE_TYPES.length;
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+            next = (index - 1 + PALETTE_TYPES.length) % PALETTE_TYPES.length;
+        } else if (event.key === 'Home') {
+            next = 0;
+        } else if (event.key === 'End') {
+            next = PALETTE_TYPES.length - 1;
+        } else {
+            return;
+        }
+        event.preventDefault();
+        setActiveIndex(next);
+        itemRefs.current[next]?.focus();
     };
 
     return (
@@ -143,6 +176,7 @@ export function Toolbar({
                     ref={buttonRef}
                     className="ed-btn ed-btn--primary"
                     aria-expanded={menuOpen}
+                    aria-controls="ed-add-menu"
                     aria-haspopup="true"
                     disabled={!canEdit}
                     onClick={() => setMenuOpen((open) => !open)}
@@ -151,17 +185,32 @@ export function Toolbar({
                     Добавить блок
                 </button>
                 {menuOpen ? (
-                    <div className="ed-add__menu" ref={menuRef} role="region" aria-label="Палитра блоков">
+                    <div className="ed-add__menu" id="ed-add-menu" ref={menuRef} role="region" aria-label="Палитра блоков">
                         {BLOCK_GROUPS.map((group) => (
                             <section className="ed-add__group" key={group.label} aria-label={group.label}>
                                 <h2 className="ed-add__group-title">{group.label}</h2>
                                 <div className="ed-add__items">
-                                    {group.types.map((type) => (
-                                        <button type="button" className="ed-add__item" key={type} onClick={() => insert(type)}>
-                                            <span className={`ed-type-dot ed-type-dot--${group.label.toLowerCase()}`} aria-hidden="true" />
-                                            {nodeTypeLabel(type)}
-                                        </button>
-                                    ))}
+                                    {group.types.map((type) => {
+                                        const index = PALETTE_TYPES.indexOf(type);
+                                        return (
+                                            <button
+                                                type="button"
+                                                className="ed-add__item"
+                                                key={type}
+                                                ref={(element) => {
+                                                    itemRefs.current[index] = element;
+                                                }}
+                                                tabIndex={index === activeIndex ? 0 : -1}
+                                                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End"
+                                                onKeyDown={(event) => handlePaletteKeyDown(event, index)}
+                                                onFocus={() => setActiveIndex(index)}
+                                                onClick={() => insert(type)}
+                                            >
+                                                <span className={`ed-type-dot ed-type-dot--${group.label.toLowerCase()}`} aria-hidden="true" />
+                                                {nodeTypeLabel(type)}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </section>
                         ))}
@@ -169,12 +218,18 @@ export function Toolbar({
                 ) : null}
             </div>
 
-            <div className="ed-toolbar__group" role="group" aria-label="История">
+            <div className="ed-toolbar__group" role="group" aria-label="История и блоки">
                 <button type="button" className="ed-btn ed-btn--icon" aria-label="Отменить (Ctrl+Z)" title="Отменить (Ctrl+Z)" disabled={!canUndo || !canEdit} onClick={onUndo}>
                     <Icon name="undo" />
                 </button>
                 <button type="button" className="ed-btn ed-btn--icon" aria-label="Повторить (Ctrl+Shift+Z)" title="Повторить (Ctrl+Shift+Z)" disabled={!canRedo || !canEdit} onClick={onRedo}>
                     <Icon name="redo" />
+                </button>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label="Дублировать блок" title="Дублировать блок" disabled={!canEdit} onClick={onDuplicate}>
+                    <Icon name="copy" />
+                </button>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label="Сбросить черновик" title="Сбросить черновик" disabled={!canEdit || !canReset} onClick={onResetDraft}>
+                    <Icon name="reset" />
                 </button>
             </div>
 

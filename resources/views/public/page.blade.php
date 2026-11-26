@@ -116,7 +116,7 @@
                         <img class="document-surface__bg" src="{{ $background['imageUrl'] }}" alt="" aria-hidden="true" decoding="async">
                         @if ($background['overlayOpacity'] > 0)
                             <span class="document-surface__overlay"
-                                  style="background-color:{{ $background['overlayColor'] }};opacity:{{ (float) $background['overlayOpacity'] }}"
+                                  style="background-color:{{ $background['overlayColor'] }};opacity:{{ (float) $background['overlayOpacity'] }}@if ($background['blur'] > 0);backdrop-filter:blur({{ (int) $background['blur'] }}px)@endif"
                                   aria-hidden="true"></span>
                         @endif
                     @endif

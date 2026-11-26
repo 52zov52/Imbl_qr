@@ -115,17 +115,22 @@
                             <label class="field__label" for="status">Статус страницы</label>
                             <select id="status" name="status">
                                 @foreach (\App\PageStatus::cases() as $status)
+                                    @continue($status === \App\PageStatus::Published)
                                     <option value="{{ $status->value }}" @selected($currentStatus === $status->value)>{{ $status->label() }}</option>
                                 @endforeach
                             </select>
-                            <span class="field__hint">Снимок публикации меняется только явной публикацией.</span>
+                            <span class="field__hint">Снимок публикации меняется только явной публикацией; перевод в «Опубликована» доступен кнопкой ниже.</span>
                         </div>
                         <div><button class="btn" type="submit">Изменить статус</button></div>
                     </form>
                     <div class="divider"></div>
+                    @php($lockActive = $editingLock !== null && ! $editingLock->isExpired())
                     <form method="POST" action="{{ route('admin.pages.publish', $page) }}">
                         @csrf
-                        <button class="btn btn--primary" type="submit">Опубликовать текущий черновик</button>
+                        <button class="btn btn--primary" type="submit" @disabled($lockActive)>Опубликовать текущий черновик</button>
+                        @if ($lockActive)
+                            <span class="field__hint">Редактор открыт в другой сессии. Закройте его или дождитесь снятия блокировки перед публикацией.</span>
+                        @endif
                     </form>
                 </div>
             </section>

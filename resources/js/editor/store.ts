@@ -1,6 +1,10 @@
 import {
     CONTAINER_TYPES,
     createEmptyDocument,
+    MAX_DEPTH,
+    MAX_LIST_ITEMS,
+    MAX_NODES,
+    MAX_VARIANTS,
     numberValue,
     type Breakpoint,
     type Device,
@@ -15,9 +19,12 @@ import {
 } from './types';
 
 export interface NodePatch {
-    props?: Record<string, unknown>;
+    props?: Record<string, unknown | undefined>;
     styles?: Record<string, StyleValue | undefined>;
     responsive?: Partial<Record<Breakpoint, Record<string, StyleValue | undefined>>>;
+    /** Consecutive edits of the same field become one history entry. */
+    coalesceKey?: string;
+    coalesceAt?: number;
 }
 
 export interface EditorState {
@@ -29,6 +36,9 @@ export interface EditorState {
     future: PageDocument[];
     dirty: boolean;
     revision: number;
+    error: string | null;
+    lastCoalesceKey: string | null;
+    lastCoalesceAt: number;
 }
 
 export type EditorAction =
@@ -47,22 +57,39 @@ export type EditorAction =
     | { type: 'SET_DEVICE'; device: Device }
     | { type: 'SET_ZOOM'; zoom: number }
     | { type: 'LOAD_DOCUMENT'; document: PageDocument }
+    | { type: 'SYNC_DOCUMENT'; document: PageDocument; expectedRevision?: number }
     | { type: 'MARK_SAVED' }
+    | { type: 'DISMISS_ERROR' }
     | { type: 'UNDO' }
     | { type: 'REDO' };
 
 const DANGEROUS_KEYS = ['__proto__', 'constructor', 'prototype'];
 const HISTORY_LIMIT = 100;
+const COALESCE_WINDOW_MS = 900;
+const LIST_PROP_KEYS = ['items', 'slides', 'files'];
 
-function cleanValues<T>(values: Record<string, T | undefined> | undefined): Record<string, T> {
-    const result: Record<string, T> = {};
-    if (!values) {
-        return result;
+function withError(state: EditorState, message: string): EditorState {
+    return { ...state, error: message };
+}
+
+/** Merges a patch, but removes keys whose value is undefined or null. */
+function applyValues<T extends StyleValue | unknown>(
+    target: Record<string, T>,
+    patch: Record<string, T | undefined | null> | undefined,
+): Record<string, T> {
+    if (!patch) {
+        return target;
     }
-    for (const [key, value] of Object.entries(values)) {
-        if (value !== undefined && !DANGEROUS_KEYS.includes(key.toLowerCase())) {
-            Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
+    const result: Record<string, T> = { ...target };
+    for (const [key, value] of Object.entries(patch)) {
+        if (DANGEROUS_KEYS.includes(key.toLowerCase())) {
+            continue;
         }
+        if (value === undefined || value === null) {
+            delete result[key];
+            continue;
+        }
+        Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
     }
 
     return result;
@@ -120,6 +147,34 @@ export function isDescendant(document: PageDocument, ancestorId: string, candida
     return walk(ancestor);
 }
 
+/** Zero-based depth of a node; returns -1 when the id is absent. */
+export function nodeDepth(document: PageDocument, id: string): number {
+    const walk = (nodes: PageNode[], depth: number): number => {
+        for (const node of nodes) {
+            if (node.id === id) {
+                return depth;
+            }
+            const found = walk(node.children, depth + 1);
+            if (found >= 0) {
+                return found;
+            }
+        }
+
+        return -1;
+    };
+
+    return walk(document.nodes, 0);
+}
+
+/** Number of levels in a subtree; a leaf has height 1. */
+export function subtreeHeight(node: PageNode): number {
+    if (node.children.length === 0) {
+        return 1;
+    }
+
+    return 1 + Math.max(...node.children.map(subtreeHeight));
+}
+
 export function allNodes(document: PageDocument): PageNode[] {
     const result: PageNode[] = [];
     const walk = (nodes: PageNode[]): void => {
@@ -139,6 +194,49 @@ export function rootNode(document: PageDocument): PageNode {
 
 export function canContain(node: PageNode | null): boolean {
     return node !== null && CONTAINER_TYPES.includes(node.type);
+}
+
+/** Blocks saves before the server silently truncates the document. */
+export function validateDocument(document: PageDocument): string | null {
+    const nodes = allNodes(document);
+    if (nodes.length > MAX_NODES) {
+        return `Документ содержит ${nodes.length} блоков (максимум ${MAX_NODES}). Удалите лишние блоки перед сохранением.`;
+    }
+    const variantCounts = (record: Record<string, unknown>): number[] => ['variants', 'imageVariants']
+        .map((key) => {
+            const value = record[key];
+
+            return value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).length : 0;
+        });
+    for (const node of nodes) {
+        for (const key of LIST_PROP_KEYS) {
+            const value = node.props[key];
+            if (Array.isArray(value) && value.length > MAX_LIST_ITEMS) {
+                return `В блоке «${node.name}» больше ${MAX_LIST_ITEMS} элементов. Сократите список перед сохранением.`;
+            }
+            if (Array.isArray(value)) {
+                for (const item of value) {
+                    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+                        continue;
+                    }
+                    if (variantCounts(item as Record<string, unknown>).some((count) => count > MAX_VARIANTS)) {
+                        return `В блоке «${node.name}» больше ${MAX_VARIANTS} вариантов изображения. Удалите лишние перед сохранением.`;
+                    }
+                }
+            }
+        }
+        if (variantCounts(node.props).some((count) => count > MAX_VARIANTS)) {
+            return `В блоке «${node.name}» больше ${MAX_VARIANTS} вариантов изображения. Удалите лишние перед сохранением.`;
+        }
+    }
+    const walkDepth = (items: PageNode[], depth: number): boolean => {
+        return items.some((node) => depth > MAX_DEPTH || walkDepth(node.children, depth + 1));
+    };
+    if (walkDepth(document.nodes, 0)) {
+        return `Документ содержит вложенность глубже ${MAX_DEPTH} уровней. Уменьшите глубину перед сохранением.`;
+    }
+
+    return null;
 }
 
 function updateInTree(nodes: PageNode[], id: string, updater: (node: PageNode) => PageNode): PageNode[] {
@@ -227,22 +325,34 @@ export function createInitialState(document: PageDocument): EditorState {
         future: [],
         dirty: false,
         revision: 0,
+        error: null,
+        lastCoalesceKey: null,
+        lastCoalesceAt: 0,
     };
 }
 
-function withDocument(state: EditorState, document: PageDocument, selectedId?: string): EditorState {
-    if (document === state.document && (selectedId === undefined || selectedId === state.selectedId)) {
-        return state;
-    }
+function withDocument(
+    state: EditorState,
+    document: PageDocument,
+    selectedId?: string,
+    coalesce?: { key: string; at: number },
+): EditorState {
+    const canCoalesce = coalesce !== undefined
+        && state.lastCoalesceKey === coalesce.key
+        && coalesce.at - state.lastCoalesceAt < COALESCE_WINDOW_MS
+        && state.past.length > 0;
 
     return {
         ...state,
         document,
         selectedId: selectedId ?? state.selectedId,
-        past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.document],
+        past: canCoalesce ? state.past : [...state.past.slice(-(HISTORY_LIMIT - 1)), state.document],
         future: [],
         dirty: true,
         revision: state.revision + 1,
+        error: null,
+        lastCoalesceKey: coalesce?.key ?? null,
+        lastCoalesceAt: coalesce?.at ?? 0,
     };
 }
 
@@ -251,24 +361,41 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
     switch (action.type) {
         case 'SELECT':
-            return state.selectedId === action.id ? state : { ...state, selectedId: action.id };
+            return state.selectedId === action.id
+                ? state
+                : { ...state, selectedId: action.id, lastCoalesceKey: null, lastCoalesceAt: 0 };
 
         case 'UPDATE_NODE': {
-            const nodes = updateInTree(document.nodes, action.id, (node) => ({
-                ...node,
-                props: action.patch.props ? { ...node.props, ...cleanValues(action.patch.props as Record<string, unknown | undefined>) } : node.props,
-                styles: action.patch.styles ? { ...node.styles, ...cleanValues(action.patch.styles) } : node.styles,
-                responsive: action.patch.responsive
-                    ? {
-                          ...node.responsive,
-                          ...Object.fromEntries(
-                              Object.entries(action.patch.responsive).map(([key, values]) => [key, { ...(node.responsive[key as Breakpoint] ?? {}), ...cleanValues(values) }]),
-                          ),
-                      }
-                    : node.responsive,
-            }));
+            const target = findNode(document, action.id);
+            if (!target || target.locked) {
+                return state;
+            }
+            for (const key of LIST_PROP_KEYS) {
+                const value = action.patch.props?.[key];
+                if (Array.isArray(value) && value.length > MAX_LIST_ITEMS) {
+                    return withError(state, `Можно добавить не более ${MAX_LIST_ITEMS} элементов в список.`);
+                }
+            }
+            const nodes = updateInTree(document.nodes, action.id, (node) => {
+                const responsive = { ...node.responsive };
+                if (action.patch.responsive) {
+                    for (const [breakpoint, values] of Object.entries(action.patch.responsive)) {
+                        responsive[breakpoint as Breakpoint] = applyValues(responsive[breakpoint as Breakpoint] ?? {}, values);
+                    }
+                }
 
-            return withDocument(state, { ...document, nodes });
+                return {
+                    ...node,
+                    props: applyValues(node.props, action.patch.props),
+                    styles: applyValues(node.styles, action.patch.styles),
+                    responsive,
+                };
+            });
+            const coalesce = action.patch.coalesceKey !== undefined
+                ? { key: `${action.id}:${action.patch.coalesceKey}`, at: action.patch.coalesceAt ?? 0 }
+                : undefined;
+
+            return withDocument(state, { ...document, nodes }, undefined, coalesce);
         }
 
         case 'INSERT_NODE': {
@@ -276,9 +403,30 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             if (target === null || !canContain(target) || target.locked) {
                 return state;
             }
-            const nodes = insertIntoTree(document.nodes, action.parentId, action.index ?? target.children.length, action.node);
+            if (allNodes(document).length >= MAX_NODES) {
+                return withError(state, `Достигнут лимит в ${MAX_NODES} блоков. Удалите блоки перед добавлением новых.`);
+            }
+            if (nodeDepth(document, target.id) + subtreeHeight(action.node) > MAX_DEPTH) {
+                return withError(state, `Нельзя добавить блок глубже ${MAX_DEPTH} уровней.`);
+            }
+            const index = action.index ?? target.children.length;
+            let node = action.node;
+            if (action.parentId !== rootNode(document).id && node.responsive.desktop.x === undefined && node.responsive.desktop.y === undefined) {
+                node = {
+                    ...node,
+                    responsive: {
+                        ...node.responsive,
+                        desktop: {
+                            ...node.responsive.desktop,
+                            x: 16 + (index % 2) * 280,
+                            y: 16 + index * 120,
+                        },
+                    },
+                };
+            }
+            const nodes = insertIntoTree(document.nodes, action.parentId, index, node);
 
-            return withDocument(state, { ...document, nodes }, action.node.id);
+            return withDocument(state, { ...document, nodes }, node.id);
         }
 
         case 'DELETE_NODE': {
@@ -286,8 +434,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             if (action.id === root.id) {
                 return state;
             }
+            const node = findNode(document, action.id);
             const parent = findParent(document, action.id);
-            if (!parent || parent.locked) {
+            if (!node || node.locked || !parent || parent.locked) {
                 return state;
             }
             const { nodes, removed } = removeFromTree(document.nodes, action.id);
@@ -309,6 +458,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             if (!moving || moving.locked || target === null || !canContain(target) || target.locked) {
                 return state;
             }
+            if (nodeDepth(document, target.id) + subtreeHeight(moving) > MAX_DEPTH) {
+                return withError(state, `Нельзя переместить блок глубже ${MAX_DEPTH} уровней.`);
+            }
             // action.index is the node's final position among the target's
             // children after removal from its current parent.
             const oldParent = findParent(document, action.id);
@@ -323,6 +475,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         }
 
         case 'TOGGLE_VISIBLE': {
+            const root = rootNode(document);
+            const target = findNode(document, action.id);
+            if (!target || target.id === root.id || target.locked) {
+                return state;
+            }
             const nodes = updateInTree(document.nodes, action.id, (node) => ({ ...node, visible: !node.visible }));
 
             return withDocument(state, { ...document, nodes });
@@ -338,6 +495,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         }
 
         case 'RENAME': {
+            const target = findNode(document, action.id);
+            if (!target || target.locked) {
+                return state;
+            }
             const name = action.name.slice(0, 120);
             const nodes = updateInTree(document.nodes, action.id, (node) => ({ ...node, name }));
 
@@ -348,16 +509,16 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             return action.mode === document.mode ? state : withDocument(state, { ...document, mode: action.mode });
 
         case 'SET_BACKGROUND':
-            return withDocument(state, { ...document, background: { ...document.background, ...cleanValues(action.patch as Record<string, string | number | boolean | null | undefined>) } as PageBackground });
+            return withDocument(state, { ...document, background: { ...document.background, ...action.patch } as PageBackground });
 
         case 'SET_CANVAS':
-            return withDocument(state, { ...document, canvas: { ...document.canvas, ...cleanValues(action.patch as Record<string, number | boolean | undefined>) } as PageCanvas });
+            return withDocument(state, { ...document, canvas: { ...document.canvas, ...action.patch } as PageCanvas });
 
         case 'SET_SEO':
-            return withDocument(state, { ...document, seo: { ...document.seo, ...cleanValues(action.patch as Record<string, string | boolean | null | undefined>) } as PageSeo });
+            return withDocument(state, { ...document, seo: { ...document.seo, ...action.patch } as PageSeo });
 
         case 'SET_DEVICE':
-            return state.device === action.device ? state : { ...state, device: action.device };
+            return state.device === action.device ? state : { ...state, device: action.device, lastCoalesceKey: null };
 
         case 'SET_ZOOM':
             return state.zoom === action.zoom ? state : { ...state, zoom: action.zoom };
@@ -370,8 +531,25 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
                 zoom: state.zoom,
             };
 
+        case 'SYNC_DOCUMENT':
+            if (action.expectedRevision !== undefined && state.revision !== action.expectedRevision) {
+                return state;
+            }
+
+            return {
+                ...state,
+                document: action.document,
+                dirty: false,
+                error: null,
+                lastCoalesceKey: null,
+                lastCoalesceAt: 0,
+            };
+
         case 'MARK_SAVED':
             return state.dirty ? { ...state, dirty: false } : state;
+
+        case 'DISMISS_ERROR':
+            return state.error === null ? state : { ...state, error: null };
 
         case 'UNDO': {
             if (state.past.length === 0) {
@@ -382,10 +560,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             return {
                 ...state,
                 document: previous,
+                selectedId: findNode(previous, state.selectedId) ? state.selectedId : rootNode(previous).id,
                 past: state.past.slice(0, -1),
                 future: [state.document, ...state.future].slice(0, HISTORY_LIMIT),
                 dirty: true,
                 revision: state.revision + 1,
+                lastCoalesceKey: null,
+                lastCoalesceAt: 0,
             };
         }
 
@@ -398,10 +579,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             return {
                 ...state,
                 document: next,
+                selectedId: findNode(next, state.selectedId) ? state.selectedId : rootNode(next).id,
                 past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.document],
                 future: state.future.slice(1),
                 dirty: true,
                 revision: state.revision + 1,
+                lastCoalesceKey: null,
+                lastCoalesceAt: 0,
             };
         }
 
@@ -417,19 +601,19 @@ export interface Geometry {
     h: number;
 }
 
-/** Desktop values are the fallback for breakpoints that have no override yet. */
-export function geometryFor(node: PageNode, device: Device, index: number = 0): Geometry {
-    const desktop = node.responsive.desktop ?? {};
-    const override = node.responsive[device] ?? {};
-    const read = (key: 'x' | 'y' | 'w' | 'h', fallback: number): number => {
-        const value = override[key] ?? desktop[key];
+export function isStackedDevice(device: Device): boolean {
+    return device !== 'desktop';
+}
 
-        return numberValue(value, fallback);
-    };
+/** Only desktop uses absolute coordinates; smaller breakpoints flow like the public renderer. */
+export function geometryFor(node: PageNode, device: Device, index: number = 0): Geometry {
+    const values = node.responsive[device] ?? {};
+    const desktop = device === 'desktop';
+    const read = (key: 'x' | 'y' | 'w' | 'h', fallback: number): number => numberValue(values[key], fallback);
 
     return {
-        x: read('x', 24 + (index % 2) * 300),
-        y: read('y', 24 + index * 150),
+        x: read('x', desktop ? 24 + (index % 2) * 300 : 0),
+        y: read('y', desktop ? 24 + index * 150 : 0),
         w: Math.max(40, read('w', 280)),
         h: Math.max(32, read('h', 120)),
     };

@@ -23,7 +23,9 @@
      data-public-url="{{ $page->publicUrl() }}"
      data-preview-url="{{ route('admin.pages.preview', $page) }}"
      data-csrf="{{ csrf_token() }}"
-     data-autosave-seconds="{{ \App\Models\SystemSetting::get('editor.autosaveSeconds', 8) }}"></div>
+     data-autosave-seconds="{{ \App\Models\SystemSetting::get('editor.autosaveSeconds', 8) }}"
+     data-version-number="{{ $version?->number ?? '' }}"
+     data-published-at="{{ $page->published_at?->toIso8601String() ?? '' }}"></div>
 <script id="qr-editor-data" type="application/json">{!! json_encode($document, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
         <noscript>
             <p class="editor-noscript">Для работы редактора необходимо включить JavaScript. Без него доступны только <a href="{{ route('admin.pages.preview', $page) }}">предпросмотр</a> и <a href="{{ route('admin.pages.edit', $page) }}">настройки страницы</a>.</p>

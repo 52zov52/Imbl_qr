@@ -46,7 +46,7 @@
     "isEntry": true
   },
   "resources/css/public.css": {
-    "file": "assets/public-DK4aWovE.css",
+    "file": "assets/public-CE7Bbz2v.css",
     "name": "public",
     "names": [
       "public.css"
@@ -61,12 +61,12 @@
     "isEntry": true
   },
   "resources/js/editor.tsx": {
-    "file": "assets/editor-BBjvgZBa.js",
+    "file": "assets/editor-BeyVM6l3.js",
     "name": "editor",
     "src": "resources/js/editor.tsx",
     "isEntry": true,
     "css": [
-      "assets/editor-C6dx3E-5.css"
+      "assets/editor-CHPDJEQb.css"
     ]
   }
 }

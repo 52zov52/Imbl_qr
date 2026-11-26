@@ -120,6 +120,33 @@ final class PageDocumentTest extends TestCase
         $this->assertNull(SafeUrl::embedUrl('https://example.ru/video'));
     }
 
+    public function test_normalize_converts_watch_urls_to_canonical_embed_urls(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [
+                ['type' => 'video', 'props' => ['embedUrl' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']],
+                ['type' => 'embed', 'props' => ['src' => 'https://vimeo.com/123456789']],
+            ],
+        ]);
+
+        $nodes = $document['nodes'][0]['children'];
+
+        $this->assertSame('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', $nodes[0]['props']['embedUrl']);
+        $this->assertSame('https://player.vimeo.com/video/123456789', $nodes[1]['props']['src']);
+    }
+
+    public function test_normalize_keeps_local_video_urls_unchanged(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'video',
+                'props' => ['src' => '/storage/media/video/lecture.mp4', 'provider' => 'local'],
+            ]],
+        ]);
+
+        $this->assertSame('/storage/media/video/lecture.mp4', $document['nodes'][0]['children'][0]['props']['src']);
+    }
+
     public function test_rich_text_sanitizer_adds_safe_link_attributes(): void
     {
         $cleaned = RichTextSanitizer::clean('<a href="https://example.ru" onclick="alert(1)">Ссылка</a>');
@@ -156,5 +183,205 @@ final class PageDocumentTest extends TestCase
 
         $this->assertArrayNotHasKey('color', $normalized);
         $this->assertSame('rgba(10, 64, 147, 0.5)', $normalized['backgroundColor']);
+    }
+
+    public function test_normalize_applies_an_explicit_prop_allowlist_per_type(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [
+                [
+                    'type' => 'image',
+                    'props' => [
+                        'src' => '/storage/photo.jpg',
+                        'alt' => 'Фото',
+                        'title' => 'Не разрешено для image',
+                        'onClick' => 'alert(1)',
+                    ],
+                ],
+                [
+                    'type' => 'heading',
+                    'props' => ['content' => 'Заголовок', 'src' => '/storage/photo.jpg', 'level' => 3],
+                ],
+            ],
+        ]);
+
+        $imageProps = $document['nodes'][0]['children'][0]['props'];
+        $headingProps = $document['nodes'][0]['children'][1]['props'];
+
+        $this->assertSame('/storage/photo.jpg', $imageProps['src']);
+        $this->assertSame('Фото', $imageProps['alt']);
+        $this->assertArrayNotHasKey('title', $imageProps);
+        $this->assertArrayNotHasKey('onClick', $imageProps);
+        $this->assertSame('Заголовок', $headingProps['content']);
+        $this->assertSame(3, $headingProps['level']);
+        $this->assertArrayNotHasKey('src', $headingProps);
+    }
+
+    public function test_normalize_sanitizes_html_and_content_in_non_text_types_and_items(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [
+                [
+                    'type' => 'card',
+                    'props' => [
+                        'title' => 'Карточка',
+                        'content' => '<p>Текст<script>alert(1)</script><img src="x" onerror="alert(2)"></p>',
+                    ],
+                ],
+                [
+                    'type' => 'gallery',
+                    'props' => [
+                        'items' => [[
+                            'src' => 'javascript:alert(3)',
+                            'html' => '<p>Подпись<script>alert(4)</script></p>',
+                            'content' => '<b onclick="alert(5)">Выделение</b>',
+                            'description' => '<script>alert(6)</script>',
+                            'unexpected' => 'alert(7)',
+                        ]],
+                    ],
+                ],
+            ],
+        ]);
+
+        $cardContent = $document['nodes'][0]['children'][0]['props']['content'];
+        $item = $document['nodes'][0]['children'][1]['props']['items'][0];
+
+        $this->assertStringContainsString('Текст', $cardContent);
+        $this->assertStringNotContainsString('<script', $cardContent);
+        $this->assertStringNotContainsString('onerror', $cardContent);
+        $this->assertNull($item['src']);
+        $this->assertStringContainsString('Подпись', $item['html']);
+        $this->assertStringNotContainsString('<script', $item['html']);
+        $this->assertStringContainsString('Выделение', $item['content']);
+        $this->assertStringNotContainsString('onclick', $item['content']);
+        $this->assertArrayNotHasKey('unexpected', $item);
+    }
+
+    public function test_normalize_keeps_fractional_dpr_variants(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'image',
+                'props' => [
+                    'src' => '/storage/campus.png',
+                    'variants' => [
+                        '1.5x' => '/storage/campus-1_5x.png',
+                        '2x' => '/storage/campus-2x.png',
+                        'javascript:alert(1)' => '/storage/unsafe.png',
+                    ],
+                ],
+            ]],
+        ]);
+
+        $this->assertSame([
+            '1.5x' => '/storage/campus-1_5x.png',
+            '2x' => '/storage/campus-2x.png',
+        ], $document['nodes'][0]['children'][0]['props']['variants']);
+    }
+
+    public function test_normalize_is_idempotent_for_rich_text_variants_and_items(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'gallery',
+                'props' => [
+                    'items' => [[
+                        'src' => '/storage/one.jpg',
+                        'html' => '<p>Подпись <strong>жирная</strong></p>',
+                        'variants' => ['thumb' => '/storage/one-320.webp', 'hd' => '/storage/one-hd.webp'],
+                    ]],
+                ],
+            ]],
+        ]);
+
+        $this->assertSame($document, PageDocument::normalize($document));
+        $this->assertArrayHasKey('320', $document['nodes'][0]['children'][0]['props']['items'][0]['variants']);
+    }
+
+    public function test_style_compiler_adds_a_default_border_style_and_honors_explicit_values(): void
+    {
+        $default = StyleCompiler::css(['borderWidth' => 2]);
+        $explicit = StyleCompiler::css(['borderWidth' => 2, 'borderStyle' => 'dashed']);
+        $invalid = StyleCompiler::css(['borderStyle' => 'wavy']);
+
+        $this->assertStringContainsString('border-style:solid', $default);
+        $this->assertStringContainsString('border-style:dashed', $explicit);
+        $this->assertStringNotContainsString('border-style', $invalid);
+    }
+
+    public function test_safe_url_converts_canonical_embed_urls(): void
+    {
+        $this->assertSame(
+            'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+            SafeUrl::embedUrl('https://www.youtube.com/embed/dQw4w9WgXcQ'),
+        );
+        $this->assertSame(
+            'https://player.vimeo.com/video/123456789',
+            SafeUrl::embedUrl('https://vimeo.com/123456789'),
+        );
+    }
+
+    public function test_normalize_rejects_malformed_item_keys_and_sanitizes_item_urls(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'slider',
+                'props' => ['slides' => [[
+                    'src' => '/storage/slide.png',
+                    'imageUrl' => 'javascript:alert(1)',
+                    '0bad' => 'drop',
+                    'data-x' => 'drop',
+                    'onload' => 'drop',
+                    'variants' => [
+                        'thumb' => 'javascript:alert(2)',
+                        '640' => '/storage/slide-640.png',
+                    ],
+                ]]],
+            ]],
+        ]);
+
+        $slide = $document['nodes'][0]['children'][0]['props']['slides'][0];
+
+        $this->assertSame(['src', 'imageUrl', 'variants'], array_keys($slide));
+        $this->assertNull($slide['imageUrl']);
+        $this->assertSame(['640' => '/storage/slide-640.png'], $slide['variants']);
+    }
+
+    public function test_normalize_allows_background_on_all_container_types(): void
+    {
+        $background = ['type' => 'color', 'color' => '#0A4093'];
+        $document = PageDocument::normalize(['nodes' => [
+            ['type' => 'section', 'props' => ['background' => $background]],
+            ['type' => 'column', 'props' => ['background' => $background]],
+            ['type' => 'group', 'props' => ['background' => $background]],
+        ]]);
+        $rootDocument = PageDocument::normalize(['nodes' => [
+            ['type' => 'root', 'props' => ['background' => $background]],
+        ]]);
+
+        $this->assertCount(3, $document['nodes'][0]['children']);
+        foreach ($document['nodes'][0]['children'] as $container) {
+            $this->assertSame('#0A4093', $container['props']['background']['color']);
+        }
+        $this->assertSame('#0A4093', $rootDocument['nodes'][0]['props']['background']['color']);
+    }
+
+    public function test_style_compiler_honors_box_shadow_color(): void
+    {
+        $css = StyleCompiler::css([
+            'boxShadow' => true,
+            'boxShadowColor' => '#F24944',
+        ]);
+
+        $this->assertStringContainsString('box-shadow:0 10px 30px #F24944', $css);
+    }
+
+    public function test_style_compiler_rejects_css_injection_in_background_image(): void
+    {
+        $normalized = StyleCompiler::normalize([
+            'backgroundImage' => 'https://example.org/bg.png"); color:red; background-image:url(javascript:alert(1))',
+        ]);
+
+        $this->assertArrayNotHasKey('backgroundImage', $normalized);
     }
 }

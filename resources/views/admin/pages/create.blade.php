@@ -6,7 +6,7 @@
     <div class="page-head">
         <div class="page-head__title">
             <h2>Создание страницы</h2>
-            <p class="page-head__subtitle">После создания откроется редактор. Публичный адрес и токен QR назначаются один раз.</p>
+            <p class="page-head__subtitle">Выберите готовый дизайн или начните с пустой страницы. Публичный адрес и токен QR назначаются один раз.</p>
         </div>
         <div class="page-head__actions">
             <a class="btn" href="{{ route('admin.pages.index') }}">К списку страниц</a>
@@ -32,6 +32,7 @@
                         <div class="field">
                             <label class="field__label" for="description">Краткое описание</label>
                             <textarea id="description" name="description" maxlength="500" rows="3">{{ old('description') }}</textarea>
+                            <span class="field__hint">Используется как описание страницы для поисковых систем.</span>
                             @error('description')
                                 <span class="field__error">{{ $message }}</span>
                             @enderror
@@ -41,6 +42,43 @@
             </section>
 
             <div class="stack">
+                <section class="card" aria-labelledby="create-template-title">
+                    <div class="card__head"><h2 id="create-template-title">Готовый дизайн</h2></div>
+                    <div class="card__body">
+                        <fieldset class="design-picker">
+                            <legend class="field__label">Начать с дизайна</legend>
+                            <label class="design-option">
+                                <input type="radio" name="template_id" value="" @checked(old('template_id', '') === '')>
+                                <img class="design-option__preview" src="/images/designs/blank.svg" alt="">
+                                <span class="design-option__name">Без шаблона</span>
+                                <span class="design-option__meta">Базовые · Пустая страница</span>
+                                <span class="design-option__description">Только пустой холст, все блоки добавляются вручную.</span>
+                            </label>
+                            @foreach ($templates as $template)
+                                @php
+                                    $mode = ($template->document['mode'] ?? 'sections') === 'canvas'
+                                        ? 'Свободный холст'
+                                        : 'Секции';
+                                @endphp
+                                <label class="design-option">
+                                    <input type="radio" name="template_id" value="{{ $template->id }}"
+                                           @checked((string) old('template_id') === (string) $template->id)>
+                                    @if ($template->preview_path)
+                                        <img class="design-option__preview" src="{{ $template->preview_path }}" alt="">
+                                    @endif
+                                    <span class="design-option__name">{{ $template->name }}</span>
+                                    <span class="design-option__meta">{{ $template->category ?: 'Без категории' }} · {{ $mode }}</span>
+                                    <span class="design-option__description">{{ $template->description }}</span>
+                                </label>
+                            @endforeach
+                        </fieldset>
+                        <span class="field__hint">Дизайн копируется в черновик; на уже созданные страницы он не влияет.</span>
+                        @error('template_id')
+                            <span class="field__error">{{ $message }}</span>
+                        @enderror
+                    </div>
+                </section>
+
                 <section class="card" aria-labelledby="create-editor-title">
                     <div class="card__head"><h2 id="create-editor-title">Режим редактора</h2></div>
                     <div class="card__body">
@@ -54,6 +92,7 @@
                                 <input type="radio" name="editor_mode" value="canvas" @checked(old('editor_mode') === 'canvas')>
                                 Свободный холст
                             </label>
+                            <span class="field__hint">Для готового дизайна режим берётся из выбранного шаблона.</span>
                             @error('editor_mode')
                                 <span class="field__error">{{ $message }}</span>
                             @enderror
@@ -65,27 +104,6 @@
                                 Демонстрационная страница
                             </label>
                             <span class="field__hint">Демо-страницы не показываются в каталоге.</span>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="card" aria-labelledby="create-template-title">
-                    <div class="card__head"><h2 id="create-template-title">Шаблон</h2></div>
-                    <div class="card__body">
-                        <div class="field">
-                            <label class="field__label" for="template_id">Начать с шаблона</label>
-                            <select id="template_id" name="template_id">
-                                <option value="">Без шаблона</option>
-                                @foreach ($templates as $template)
-                                    <option value="{{ $template->id }}" @selected((string) old('template_id') === (string) $template->id)>
-                                        {{ $template->name }}{{ $template->category ? ' · '.$template->category : '' }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            <span class="field__hint">Шаблон подставляет структуру документа; название страницы берётся из поля выше.</span>
-                            @error('template_id')
-                                <span class="field__error">{{ $message }}</span>
-                            @enderror
                         </div>
                     </div>
                 </section>

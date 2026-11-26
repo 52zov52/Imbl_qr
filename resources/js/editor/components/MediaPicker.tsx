@@ -1,15 +1,117 @@
-import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { EditorApi } from '../api';
 import { errorMessage } from '../api';
-import type { MediaAsset } from '../types';
+import type { MediaAsset, MediaPagination, MediaSelection } from '../types';
 import { safeUrl } from '../types';
 import { Icon } from './Toolbar';
 
 export interface MediaPickerProps {
     api: EditorApi;
+    canEdit: boolean;
+    accept?: string;
     onClose(): void;
-    onSelect(url: string): void;
-    onNotice(message: string, kind: 'success' | 'error'): void;
+    onSelect(selection: MediaSelection): void;
+    onNotice(message: string, kind: 'success' | 'error' | 'info'): void;
+}
+
+/** Mirrors App\Services\MediaService::MIME_KINDS so the picker never offers uploads the server rejects. */
+export function mediaAccept(kind: string): string {
+    if (kind === 'image') {
+        return 'image/jpeg,image/png,image/webp,image/gif,image/svg+xml';
+    }
+    if (kind === 'video') {
+        return 'video/mp4,video/webm';
+    }
+    if (kind === 'audio') {
+        return 'audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/x-m4a';
+    }
+    if (kind === 'document') {
+        return 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,text/plain';
+    }
+
+    return '*/*';
+}
+
+function kindFromAccept(accept: string): string {
+    if (accept.startsWith('image/')) {
+        return 'image';
+    }
+    if (accept.startsWith('video/')) {
+        return 'video';
+    }
+    if (accept.startsWith('audio/')) {
+        return 'audio';
+    }
+    if (accept.startsWith('application/pdf') || accept.startsWith('application/vnd.openxmlformats') || accept.startsWith('application/zip') || accept.startsWith('text/plain')) {
+        return 'document';
+    }
+
+    return 'all';
+}
+
+function fileMatchesAccept(file: File, accept: string): boolean {
+    if (!accept || accept === '*/*') {
+        return true;
+    }
+    const patterns = accept.split(',').map((part) => part.trim().toLowerCase()).filter(Boolean);
+
+    return patterns.some((pattern) => {
+        if (pattern.startsWith('.')) {
+            return file.name.toLowerCase().endsWith(pattern);
+        }
+        if (pattern.endsWith('/*')) {
+            return file.type.toLowerCase().startsWith(pattern.slice(0, -1));
+        }
+
+        return file.type.toLowerCase() === pattern;
+    });
+}
+
+function parseSrcset(srcset: string | undefined): Record<string, string> {
+    if (!srcset) {
+        return {};
+    }
+    const result: Record<string, string> = {};
+    for (const part of srcset.split(',')) {
+        const [url, descriptor, ...rest] = part.trim().split(/\s+/);
+        if (!url || !descriptor || rest.length > 0) {
+            continue;
+        }
+        const match = /^(\d+)w$/.exec(descriptor);
+        if (match) {
+            result[match[1]] = url;
+        }
+    }
+
+    return result;
+}
+
+function toSelection(asset: MediaAsset): MediaSelection | null {
+    const url = safeUrl(asset.url);
+    if (!url) {
+        return null;
+    }
+    const sourceVariants = asset.variants ?? parseSrcset(asset.srcset);
+    const variants: Record<string, string> = {};
+    for (const [key, value] of Object.entries(sourceVariants)) {
+        const safeVariant = safeUrl(value);
+        if (safeVariant && /^[a-zA-Z0-9_]{1,20}$/.test(key)) {
+            variants[key] = safeVariant;
+        }
+    }
+    const srcset = asset.srcset ?? Object.entries(variants).map(([key, value]) => `${value} ${key}w`).join(', ');
+
+    return {
+        url,
+        name: asset.name,
+        kind: asset.kind,
+        poster: safeUrl(asset.posterUrl),
+        width: typeof asset.width === 'number' && Number.isFinite(asset.width) ? asset.width : null,
+        height: typeof asset.height === 'number' && Number.isFinite(asset.height) ? asset.height : null,
+        variants,
+        srcset,
+        mimeType: typeof asset.mimeType === 'string' ? asset.mimeType : null,
+    };
 }
 
 function assetSize(bytes: number | null): string {
@@ -26,17 +128,25 @@ function assetSize(bytes: number | null): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerProps) {
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, onNotice }: MediaPickerProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     const restoreFocusRef = useRef<HTMLElement | null>(null);
     const [assets, setAssets] = useState<MediaAsset[]>([]);
     const [query, setQuery] = useState('');
-    const [kind, setKind] = useState('all');
+    const initialKind = useMemo(() => kindFromAccept(accept), [accept]);
+    const acceptsKind = (assetKind: string): boolean => initialKind === 'all' || assetKind === initialKind;
+    const [kind, setKind] = useState(initialKind);
+    const [page, setPage] = useState(1);
+    const [pagination, setPagination] = useState<MediaPagination | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [dragActive, setDragActive] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const requestRef = useRef(0);
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -55,43 +165,89 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
     }, []);
 
     useEffect(() => {
-        let cancelled = false;
-        const timer = window.setTimeout(async () => {
-            setLoading(true);
+        setKind(initialKind);
+    }, [initialKind]);
+
+    useEffect(() => {
+        if (!canEdit) {
+            onClose();
+        }
+    }, [canEdit, onClose]);
+
+    const load = useCallback(
+        async (targetPage: number, append: boolean): Promise<void> => {
+            const requestId = requestRef.current + 1;
+            requestRef.current = requestId;
+            if (targetPage === 1 && !append) {
+                setLoading(true);
+            } else {
+                setLoadingMore(true);
+            }
             try {
-                const response = await api.listMedia({ q: query.trim(), kind });
-                if (!cancelled) {
-                    setAssets(response.data ?? []);
-                    setError(null);
+                const response = await api.listMedia({ q: query.trim(), kind, page: targetPage });
+                if (requestId !== requestRef.current) {
+                    return;
                 }
+                const ready = (response.data ?? []).filter((asset) => asset.status === 'ready');
+                setAssets((current) => {
+                    if (!append) {
+                        return ready;
+                    }
+                    const seen = new Set(current.map((asset) => String(asset.id)));
+
+                    return [...current, ...ready.filter((asset) => !seen.has(String(asset.id)))];
+                });
+                setPagination(response.pagination ?? null);
+                setError(null);
             } catch (caught) {
-                if (!cancelled) {
-                    setError(errorMessage(caught));
+                if (requestId !== requestRef.current) {
+                    return;
+                }
+                setError(errorMessage(caught));
+                if (!append) {
                     setAssets([]);
+                    setPagination(null);
                 }
             } finally {
-                if (!cancelled) {
+                if (requestId === requestRef.current) {
                     setLoading(false);
+                    setLoadingMore(false);
                 }
             }
-        }, 250);
+        },
+        [api, kind, query],
+    );
 
-        return () => {
-            cancelled = true;
-            window.clearTimeout(timer);
-        };
-    }, [api, query, kind]);
+    useEffect(() => {
+        setPage(1);
+        void load(1, false);
+    }, [load]);
 
     const upload = async (file: File | undefined): Promise<void> => {
-        if (!file) {
+        if (!file || !canEdit) {
+            return;
+        }
+        if (!fileMatchesAccept(file, accept)) {
+            const message = `Тип файла не подходит для этого поля. Разрешено: ${accept}.`;
+            setError(message);
+            onNotice(message, 'error');
+
             return;
         }
         setUploading(true);
         setError(null);
+        requestRef.current += 1;
+        setLoading(false);
+        setLoadingMore(false);
         try {
             const asset = await api.uploadMedia(file);
-            setAssets((current) => [asset, ...current]);
-            onNotice(`Файл «${asset.name}» загружен`, 'success');
+            setAssets((current) => [asset, ...current.filter((item) => String(item.id) !== String(asset.id))]);
+            onNotice(
+                asset.status === 'ready'
+                    ? `Файл «${asset.name}» загружен`
+                    : `Файл «${asset.name}» загружен и обрабатывается. Он появится в списке после обработки.`,
+                asset.status === 'ready' ? 'success' : 'info',
+            );
         } catch (caught) {
             const message = errorMessage(caught);
             setError(message);
@@ -107,14 +263,49 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
         void upload(event.dataTransfer.files[0]);
     };
 
+    const keepFocusInside = (event: ReactKeyboardEvent<HTMLDialogElement>): void => {
+        if (event.key !== 'Tab') {
+            return;
+        }
+        const dialog = dialogRef.current;
+        if (!dialog) {
+            return;
+        }
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+        if (focusable.length === 0) {
+            return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
+
+    const readyAssets = useMemo(
+        () => assets.filter((asset) => asset.status === 'ready' && (initialKind === 'all' || asset.kind === initialKind)),
+        [assets, initialKind],
+    );
+    const canLoadMore = pagination !== null && page < pagination.lastPage && !loadingMore;
+
     return (
         <dialog
-            className="ed-modal"
+            className="ed-modal ed-media-modal"
             ref={dialogRef}
             aria-labelledby="ed-media-title"
             onCancel={(event) => {
                 event.preventDefault();
                 onClose();
+            }}
+            onKeyDown={keepFocusInside}
+            onClick={(event) => {
+                if (event.target === dialogRef.current) {
+                    onClose();
+                }
             }}
         >
             <div className="ed-modal__head">
@@ -129,18 +320,20 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
                 <div className="ed-field">
                     <label className="ed-field__label" htmlFor="ed-media-search">Поиск</label>
                     <div className="ed-field__control">
-                        <input id="ed-media-search" ref={searchRef} type="search" value={query} placeholder="Название файла" onChange={(event) => setQuery(event.target.value)} />
+                        <input id="ed-media-search" ref={searchRef} type="search" value={query} placeholder="Название файла" disabled={!canEdit} onChange={(event) => setQuery(event.target.value)} />
                         <Icon name="search" />
                     </div>
                 </div>
                 <div className="ed-field">
                     <label className="ed-field__label" htmlFor="ed-media-kind">Тип</label>
-                    <select id="ed-media-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
-                        <option value="all">Все</option>
-                        <option value="image">Изображения</option>
-                        <option value="video">Видео</option>
-                        <option value="audio">Аудио</option>
-                        <option value="document">Документы</option>
+                    <select id="ed-media-kind" value={kind} disabled={!canEdit} onChange={(event) => setKind(event.target.value)}>
+                        {(['all', 'image', 'video', 'audio', 'document'] as const)
+                            .filter((value) => initialKind === 'all' || value === initialKind)
+                            .map((value) => (
+                                <option key={value} value={value}>
+                                    {value === 'all' ? 'Все' : value === 'image' ? 'Изображения' : value === 'video' ? 'Видео' : value === 'audio' ? 'Аудио' : 'Документы'}
+                                </option>
+                            ))}
                     </select>
                 </div>
             </div>
@@ -158,8 +351,9 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
                     <input
                         className="ed-dropzone__input"
                         type="file"
+                        accept={accept}
                         aria-label="Загрузить файл"
-                        disabled={uploading}
+                        disabled={uploading || !canEdit}
                         onChange={(event) => {
                             void upload(event.target.files?.[0]);
                             event.target.value = '';
@@ -167,32 +361,34 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
                     />
                     <Icon name="upload" />
                     <span>{uploading ? 'Загрузка…' : 'Перетащите файл сюда или нажмите для выбора'}</span>
-                    <small>Изображения до 100 MB, видео до 250 MB</small>
+                    <small>Изображения до 100 MB, видео до 250 MB · {accept === '*/*' ? 'все поддерживаемые форматы' : accept}</small>
                 </label>
 
                 {loading ? <p className="ed-empty" role="status" aria-busy="true">Загрузка списка…</p> : null}
-                {!loading && assets.length === 0 && !error ? <p className="ed-empty">Ничего не найдено. Измените запрос или загрузите файл.</p> : null}
+                {!loading && readyAssets.length === 0 && !error ? <p className="ed-empty">Ничего не найдено. Измените запрос или загрузите файл.</p> : null}
                 <div className="ed-media-grid">
-                    {assets.map((asset) => {
+                    {readyAssets.map((asset) => {
                         const url = safeUrl(asset.url);
                         const thumb = safeUrl(asset.thumbnailUrl) ?? url;
-                        const disabled = !url || asset.status === 'failed';
+                        const disabled = !url || !canEdit || !acceptsKind(asset.kind);
 
                         return (
                             <button
                                 type="button"
-                                className="ed-media-card"
+                                className={`ed-media-card${asset.kind === 'video' ? ' is-video' : ''}`}
                                 key={asset.id}
                                 disabled={disabled}
                                 title={disabled ? 'Файл недоступен' : `Выбрать ${asset.name}`}
                                 onClick={() => {
-                                    if (url) {
-                                        onSelect(url);
+                                    const selection = toSelection(asset);
+                                    if (selection && canEdit && acceptsKind(asset.kind)) {
+                                        onSelect(selection);
                                     }
                                 }}
                             >
                                 <span className="ed-media-card__thumb">
                                     {thumb ? <img src={thumb} alt="" loading="lazy" /> : <Icon name="upload" />}
+                                    {asset.kind === 'video' ? <span className="ed-media-card__play" aria-hidden="true"><Icon name="play" /></span> : null}
                                 </span>
                                 <span className="ed-media-card__name">{asset.name}</span>
                                 <span className="ed-media-card__meta">
@@ -202,6 +398,23 @@ export function MediaPicker({ api, onClose, onSelect, onNotice }: MediaPickerPro
                         );
                     })}
                 </div>
+                {canLoadMore ? (
+                    <div className="ed-media-more">
+                        <button
+                            type="button"
+                            className="ed-btn"
+                            disabled={!canEdit}
+                            onClick={() => {
+                                const next = page + 1;
+                                setPage(next);
+                                void load(next, true);
+                            }}
+                        >
+                            Загрузить ещё · {readyAssets.length} из {pagination?.total ?? 0}
+                        </button>
+                    </div>
+                ) : null}
+                {loadingMore ? <p className="ed-field__hint" role="status" aria-busy="true">Загрузка следующей страницы…</p> : null}
             </div>
         </dialog>
     );

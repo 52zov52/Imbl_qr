@@ -2,6 +2,42 @@
 
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/). Даты — по локальному времени проекта. Статус проверок описан в [TESTING.md](TESTING.md).
 
+## [Unreleased] — 2026-11-26
+
+### Added
+
+- Шесть готовых дизайнов страниц (`blank`, `info`, `contacts`, `announcement`, `gallery`, `academic`): выбор при создании страницы, превью, системные шаблоны только для чтения, idempotent seeder.
+- Полный React-превью всех 22 типов блоков в редакторе: инспекторы по типу, media picker с вариантами изображений, встроенное редактирование текста, layers, history, device preview, confirm-диалоги и блокировка/автосохранение.
+- Feature/unit тесты для редакторского API, жизненного цикла страницы, QR черновика, публичного рендера, готовых дизайнов и медиа-URL; теперь **224 теста, 1387 assertions**.
+
+### Changed
+
+- Локальный `public` disk возвращает относительные URL `/storage/...` через `MEDIA_BASE_URL`; внешние disk/CDN сохраняют абсолютные адреса.
+- Ссылки `video`/`embed` нормализуются при сохранении документа в канонические embed-адреса (`youtube-nocookie`, `player.vimeo`, `rutube`); локальные видео остаются относительными путями.
+- Публичный рендер и редактор используют единый контракт props для всех типов блоков; responsive-стили и отображение медиа проверены в браузере.
+
+### Fixed
+
+- Media picker больше не показывает absolute `http://localhost:8000/storage/...`, поэтому миниатюры и публичные изображения загружаются на любом хосте/порту.
+- Watch/Vimeo/Rutube ссылки в `video`/`embed` больше не вставляются в iframe как обычная страница (X-Frame-Options); редактор и публичная версия получают одинаковый канонический embed URL.
+- Draft QR preview returns PNG without recording a scan; `/q/{token}` records a scan and responds `302` to `/p/{public_id}`.
+- Диалог публикации показывал неверную версию/дату: редактор получает номер версии и дату публикации из Blade и обновляет их из API после save/publish.
+- Save/publish API разрешали запись без активной блокировки: теперь требуется собственный активный `session_token` + пользователь; потеря блокировки переводит редактор в режим чтения.
+- Media picker мог подставить несовместимый тип ассета и терял результат гонки запросов: фильтр/выбор ограничены `accept`, добавлен request generation guard.
+- Variant-карты свыше 20 записей обрезались сервером: добавлен общий лимит `PageDocument::MAX_VARIANTS` и проверка в редакторе до сохранения.
+- Превью изображения и публичный рендер теперь выбирают `variants` в одном порядке; видео-`<source>` получает `type` по MIME или расширению.
+- Escape в inline-редактировании отменяет изменения; дерево слоёв раскрывается после replacement документа; масштаб отключён в Tablet/Mobile.
+- Поверхность узла холста использует `role="group"` и отдельную sr-only кнопку выбора вместо вложенных кнопок в `role="button"`.
+- `PageService::changeStatus()` теперь меняет страницу, запись публикации и аудит в одной транзакции.
+
+### Verification (2026-11-26)
+
+- `php artisan test --compact`: **224 passed, 1387 assertions**.
+- `npm run typecheck`: 0 ошибок; `npm run build`: Vite 8.3.8, 29 modules, `editor-BeyVM6l3.js`.
+- `vendor/bin/pint --dirty --format agent`: passed; `git diff --check`: пусто.
+- Browser audit on page id 4: all 22 block types, image/gallery/slider/audio/document/video/map/embed previews, duplicate/delete/undo/redo, Desktop/Tablet/Mobile, save/publish/public render, 6 design templates; console errors 0 except a third-party YouTube permissions-policy warning.
+- Final browser smoke: publish request `200` + publish-version `#8` in DB, publish dialog shows `#7`/дата/адрес, media picker restricted to images, zoom disabled on Mobile, public page parity after publish.
+
 ## [0.1.0] — 2026-11-23
 
 ### Added

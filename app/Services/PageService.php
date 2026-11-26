@@ -9,11 +9,15 @@ use App\Models\User;
 use App\PageStatus;
 use App\Support\PageDocument;
 use App\VersionKind;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 final class PageService
 {
+    private const VERSION_CREATE_ATTEMPTS = 5;
+
     public function __construct(
         private AuditService $audit,
         private QrService $qrService,
@@ -55,22 +59,24 @@ final class PageService
     /** @param array<string, mixed> $document */
     public function saveDraft(Page $page, array $document, User $user, VersionKind $kind = VersionKind::Auto, ?string $label = null): Page
     {
-        $normalized = PageDocument::normalize($document);
+        return DB::transaction(function () use ($page, $document, $user, $kind, $label): Page {
+            $normalized = PageDocument::normalize($document);
 
-        $page->draft_document = $normalized;
-        $page->editor_mode = $normalized['mode'];
-        $page->title = $normalized['title'] ?: $page->title;
-        $page->updated_by = $user->id;
-        $page->last_editor_id = $user->id;
-        $page->save();
-
-        if ($kind !== VersionKind::Auto) {
-            $version = $this->createVersion($page, $normalized, $kind, $user, $label);
-            $page->current_version_id = $version->id;
+            $page->draft_document = $normalized;
+            $page->editor_mode = $normalized['mode'];
+            $page->title = $normalized['title'] ?: $page->title;
+            $page->updated_by = $user->id;
+            $page->last_editor_id = $user->id;
             $page->save();
-        }
 
-        return $page;
+            if ($kind !== VersionKind::Auto) {
+                $version = $this->createVersion($page, $normalized, $kind, $user, $label);
+                $page->current_version_id = $version->id;
+                $page->save();
+            }
+
+            return $page;
+        });
     }
 
     public function publish(Page $page, User $user): Page
@@ -106,40 +112,60 @@ final class PageService
 
     public function changeStatus(Page $page, PageStatus $status, User $user): Page
     {
-        $page->status = $status;
-        $page->updated_by = $user->id;
-        if ($status === PageStatus::Archived) {
-            $page->archived_at = now();
-        } elseif ($page->archived_at !== null) {
-            $page->archived_at = null;
+        if ($status === PageStatus::Published) {
+            throw new InvalidArgumentException('Перевод в published возможен только явной публикацией.');
         }
-        $page->save();
 
-        PagePublication::create([
-            'page_id' => $page->id,
-            'version_id' => $page->published_version_id,
-            'published_by' => $user->id,
-            'action' => $status->value,
-        ]);
+        return DB::transaction(function () use ($page, $status, $user): Page {
+            $page->status = $status;
+            $page->updated_by = $user->id;
+            if ($status === PageStatus::Archived) {
+                $page->archived_at = now();
+            } elseif ($page->archived_at !== null) {
+                $page->archived_at = null;
+            }
+            $page->save();
 
-        $this->audit->log('page.status_changed', Page::class, $page->id, 'Статус страницы «'.$page->title.'»: '.$status->label());
+            PagePublication::create([
+                'page_id' => $page->id,
+                'version_id' => $page->published_version_id,
+                'published_by' => $user->id,
+                'action' => $status->value,
+            ]);
 
-        return $page;
+            $this->audit->log('page.status_changed', Page::class, $page->id, 'Статус страницы «'.$page->title.'»: '.$status->label());
+
+            return $page;
+        });
     }
 
     /** @param array<string, mixed> $document */
     public function createVersion(Page $page, array $document, VersionKind $kind, User $user, ?string $label = null): PageVersion
     {
-        $number = (int) ($page->versions()->max('number') ?? 0) + 1;
+        return DB::transaction(function () use ($page, $document, $kind, $user, $label): PageVersion {
+            for ($attempt = 0; $attempt < self::VERSION_CREATE_ATTEMPTS; $attempt++) {
+                DB::table('pages')->where('id', $page->id)->lockForUpdate()->first();
 
-        return PageVersion::create([
-            'page_id' => $page->id,
-            'number' => $number,
-            'kind' => $kind,
-            'label' => $label,
-            'document' => $document,
-            'created_by' => $user->id,
-        ]);
+                $number = (int) (PageVersion::query()->where('page_id', $page->id)->max('number') ?? 0) + 1;
+
+                try {
+                    return PageVersion::create([
+                        'page_id' => $page->id,
+                        'number' => $number,
+                        'kind' => $kind,
+                        'label' => $label,
+                        'document' => $document,
+                        'created_by' => $user->id,
+                    ]);
+                } catch (QueryException $exception) {
+                    if (! $this->isDuplicateVersionNumber($exception) || $attempt === self::VERSION_CREATE_ATTEMPTS - 1) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            throw new \RuntimeException('Не удалось создать версию страницы.');
+        });
     }
 
     public function restoreVersion(Page $page, PageVersion $version, User $user): Page
@@ -179,9 +205,16 @@ final class PageService
 
     public function acquireLock(Page $page, User $user, string $sessionToken): bool
     {
-        $lock = $page->editingLock;
-        if ($lock !== null && ! $lock->isExpired() && $lock->user_id !== $user->id) {
-            return false;
+        $lock = $page->editingLock()->first();
+        if ($lock !== null && ! $lock->isExpired()) {
+            if ($lock->user_id !== $user->id || $lock->session_token !== $sessionToken) {
+                return false;
+            }
+
+            $lock->expires_at = now()->addMinutes(5);
+            $lock->save();
+
+            return true;
         }
 
         if ($lock !== null) {
@@ -199,8 +232,11 @@ final class PageService
 
     public function heartbeat(Page $page, User $user, string $sessionToken): bool
     {
-        $lock = $page->editingLock;
-        if ($lock === null || $lock->session_token !== $sessionToken) {
+        $lock = $page->editingLock()->first();
+        if ($lock === null
+            || $lock->session_token !== $sessionToken
+            || $lock->user_id !== $user->id
+            || $lock->isExpired()) {
             return false;
         }
 
@@ -210,9 +246,22 @@ final class PageService
         return true;
     }
 
-    public function releaseLock(Page $page, string $sessionToken): void
+    public function releaseLock(Page $page, string $sessionToken, ?User $user = null): void
     {
-        $page->editingLock()->where('session_token', $sessionToken)->delete();
+        $query = $page->editingLock()->where('session_token', $sessionToken);
+        if ($user !== null) {
+            $query->where('user_id', $user->id);
+        }
+
+        $query->delete();
+    }
+
+    private function isDuplicateVersionNumber(QueryException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'page_versions')
+            && (str_contains($message, 'unique') || str_contains($message, 'duplicate'));
     }
 
     private function uniqueToken(string $column, int $length): string

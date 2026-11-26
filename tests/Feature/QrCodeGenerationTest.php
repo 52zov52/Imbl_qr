@@ -83,4 +83,21 @@ final class QrCodeGenerationTest extends TestCase
         $this->assertSame("\x89PNG\r\n\x1a\n", substr($imageResponse->getContent(), 0, 8));
         $this->assertDatabaseCount('qr_scans', 0);
     }
+
+    public function test_qr_image_is_available_for_draft_preview_without_recording_a_scan(): void
+    {
+        $page = Page::factory()->create();
+        QrCode::query()->create([
+            'page_id' => $page->id,
+            'token' => $page->qr_token,
+            'target_url' => $page->qrUrl(),
+        ]);
+
+        $response = $this->get(route('public.qr.image', ['publicId' => $page->public_id, 'format' => 'png']));
+
+        $response->assertOk();
+        $response->assertHeader('Content-Type', 'image/png');
+        $this->assertSame("\x89PNG\r\n\x1a\n", substr($response->getContent(), 0, 8));
+        $this->assertDatabaseCount('qr_scans', 0);
+    }
 }

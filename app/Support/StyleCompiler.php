@@ -28,6 +28,7 @@ final class StyleCompiler
         'backgroundRepeat' => ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'],
         'backgroundPosition' => ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'],
         'objectFit' => ['contain', 'cover', 'fill', 'none', 'scale-down'],
+        'borderStyle' => ['solid', 'dashed', 'dotted', 'none'],
     ];
 
     private const COLOR_PROPERTIES = [
@@ -89,7 +90,7 @@ final class StyleCompiler
 
             if ($key === 'backgroundImage' && is_string($value)) {
                 $url = SafeUrl::sanitize($value);
-                if ($url !== null) {
+                if ($url !== null && preg_match('/[\s"\'()\\\\;]/u', $url) === 0) {
                     $result[$key] = $url;
                 }
             }
@@ -105,10 +106,21 @@ final class StyleCompiler
         $override = self::normalize($responsive[$breakpoint] ?? []);
         $merged = array_merge($merged, $override);
 
+        if (array_key_exists('borderWidth', $merged) && ! array_key_exists('borderStyle', $merged)) {
+            $merged['borderStyle'] = 'solid';
+        }
+
         $css = [];
         foreach ($merged as $key => $value) {
+            if ($key === 'boxShadowColor') {
+                continue;
+            }
+
             if ($key === 'boxShadow') {
-                $css[] = 'box-shadow:0 10px 30px rgba(10,64,147,.14)';
+                $shadowColor = isset($merged['boxShadowColor'])
+                    ? (string) $merged['boxShadowColor']
+                    : 'rgba(10,64,147,.14)';
+                $css[] = 'box-shadow:0 10px 30px '.$shadowColor;
 
                 continue;
             }

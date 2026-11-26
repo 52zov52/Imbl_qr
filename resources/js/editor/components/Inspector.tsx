@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import type { Device, PageDocument, PageNode, ResponsiveKey, StyleValue } from '../types';
+import type { Device, NodeType, PageDocument, PageNode, ResponsiveKey, StyleValue } from '../types';
 import { numberValue, plainText, safeColor } from '../types';
 import type { NodePatch } from '../store';
 import { Icon } from './Toolbar';
@@ -24,6 +24,8 @@ const MediaPickContext = createContext<(path: string) => void>(() => undefined);
 
 type Tab = 'content' | 'style' | 'responsive' | 'settings';
 type FieldKind = 'number' | 'color' | 'enum' | 'boolean' | 'url' | 'font' | 'text';
+type PropFieldKind = 'text' | 'multiline' | 'html' | 'number' | 'boolean' | 'url' | 'enum' | 'color' | 'list' | 'variants' | 'background';
+type ItemFieldKind = 'text' | 'multiline' | 'url' | 'media' | 'variants';
 
 interface StyleField {
     key: string;
@@ -31,6 +33,24 @@ interface StyleField {
     kind: FieldKind;
     options?: string[];
 }
+
+interface PropField {
+    key: string;
+    label: string;
+    kind: PropFieldKind;
+    options?: string[];
+    media?: boolean;
+    hint?: string;
+}
+
+interface ItemField {
+    key: string;
+    label: string;
+    kind: ItemFieldKind;
+}
+
+const URL_HINT = 'Только http(s), mailto:, tel: или путь, начинающийся с «/».';
+const HTML_HINT = 'HTML будет санитизирован при публикации.';
 
 const ENUMS: Record<string, string[]> = {
     display: ['block', 'flex', 'grid', 'inline-flex', 'inline-block', 'none'],
@@ -48,6 +68,7 @@ const ENUMS: Record<string, string[]> = {
     backgroundRepeat: ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'],
     backgroundPosition: ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'],
     objectFit: ['contain', 'cover', 'fill', 'none', 'scale-down'],
+    borderStyle: ['solid', 'dashed', 'dotted', 'none'],
 };
 
 const STYLE_GROUPS: Array<{ label: string; fields: StyleField[] }> = [
@@ -87,6 +108,7 @@ const STYLE_GROUPS: Array<{ label: string; fields: StyleField[] }> = [
             { key: 'columnGap', label: 'Column gap', kind: 'number' },
             { key: 'borderRadius', label: 'Радиус', kind: 'number' },
             { key: 'borderWidth', label: 'Толщина границы', kind: 'number' },
+            { key: 'borderStyle', label: 'Стиль границы', kind: 'enum', options: ENUMS.borderStyle },
         ],
     },
     {
@@ -130,9 +152,203 @@ const STYLE_GROUPS: Array<{ label: string; fields: StyleField[] }> = [
     },
 ];
 
-const CONTENT_URL_KEYS = ['src', 'imageUrl', 'poster', 'embedUrl', 'href', 'url', 'file', 'address'];
-const CONTENT_LIST_KEYS = ['items', 'slides', 'files'];
-const LIST_FIELDS = ['text', 'title', 'content', 'label', 'caption', 'alt', 'src', 'url', 'href'];
+const BACKGROUND_FIELD: PropField = { key: 'background', label: 'Фон блока', kind: 'background' };
+
+const PROP_FIELDS: Partial<Record<NodeType, PropField[]>> = {
+    root: [BACKGROUND_FIELD],
+    section: [{ key: 'title', label: 'Заголовок', kind: 'text' }, BACKGROUND_FIELD],
+    column: [BACKGROUND_FIELD],
+    group: [BACKGROUND_FIELD],
+    heading: [
+        { key: 'content', label: 'Текст', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'level', label: 'Уровень', kind: 'enum', options: ['2', '3', '4'] },
+    ],
+    text: [
+        { key: 'content', label: 'Текст', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+    ],
+    quote: [
+        { key: 'content', label: 'Цитата', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'cite', label: 'Автор', kind: 'text' },
+    ],
+    list: [
+        { key: 'content', label: 'Вступление', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'items', label: 'Пункты списка', kind: 'list' },
+        { key: 'ordered', label: 'Нумерованный', kind: 'boolean' },
+    ],
+    callout: [
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+        { key: 'content', label: 'Текст', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'tone', label: 'Тон', kind: 'enum', options: ['info', 'success', 'warning', 'danger'] },
+    ],
+    image: [
+        { key: 'src', label: 'Изображение', kind: 'text', media: true },
+        { key: 'imageUrl', label: 'Доп. URL изображения', kind: 'text', media: true },
+        { key: 'alt', label: 'Alt', kind: 'text' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+        { key: 'fit', label: 'Обрезка', kind: 'enum', options: ['cover', 'contain', 'fill', 'none', 'scale-down'] },
+        { key: 'radius', label: 'Радиус, px', kind: 'number' },
+        { key: 'width', label: 'Ширина, px', kind: 'number' },
+        { key: 'height', label: 'Высота, px', kind: 'number' },
+        { key: 'loading', label: 'Загрузка', kind: 'enum', options: ['lazy', 'eager'] },
+        { key: 'variants', label: 'Варианты', kind: 'variants' },
+        { key: 'imageVariants', label: 'Варианты изображения', kind: 'variants' },
+        { key: 'href', label: 'Ссылка', kind: 'url' },
+    ],
+    gallery: [
+        { key: 'items', label: 'Изображения', kind: 'list' },
+        { key: 'columns', label: 'Колонки', kind: 'number' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+    ],
+    slider: [
+        { key: 'slides', label: 'Слайды', kind: 'list' },
+        { key: 'items', label: 'Доп. элементы', kind: 'list' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+    ],
+    video: [
+        { key: 'src', label: 'Видео', kind: 'text', media: true },
+        { key: 'embedUrl', label: 'Embed-ссылка', kind: 'url' },
+        { key: 'poster', label: 'Постер', kind: 'text', media: true },
+        { key: 'provider', label: 'Провайдер', kind: 'enum', options: ['local', 'youtube', 'vimeo', 'rutube', 'vk'] },
+        { key: 'title', label: 'Название', kind: 'text' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+        { key: 'variants', label: 'Варианты видео', kind: 'variants' },
+        { key: 'mimeType', label: 'MIME-тип', kind: 'text' },
+    ],
+    audio: [
+        { key: 'src', label: 'Аудио', kind: 'text', media: true },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+        { key: 'controls', label: 'Элементы управления', kind: 'boolean' },
+    ],
+    document: [
+        { key: 'src', label: 'Файл', kind: 'text', media: true },
+        { key: 'label', label: 'Текст ссылки', kind: 'text' },
+        { key: 'files', label: 'Файлы', kind: 'list' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+    ],
+    button: [
+        { key: 'label', label: 'Текст кнопки', kind: 'text' },
+        { key: 'text', label: 'Альт. текст', kind: 'text' },
+        { key: 'href', label: 'Ссылка', kind: 'url' },
+        { key: 'url', label: 'Доп. ссылка', kind: 'url' },
+        { key: 'variant', label: 'Вид', kind: 'enum', options: ['primary', 'secondary', 'accent', 'ghost'] },
+        { key: 'targetBlank', label: 'Новая вкладка', kind: 'boolean' },
+        { key: 'icon', label: 'Иконка', kind: 'text' },
+    ],
+    card: [
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+        { key: 'subtitle', label: 'Подзаголовок', kind: 'text' },
+        { key: 'content', label: 'Текст', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'href', label: 'Ссылка', kind: 'url' },
+        { key: 'icon', label: 'Иконка', kind: 'text' },
+        BACKGROUND_FIELD,
+    ],
+    accordion: [
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+        { key: 'content', label: 'Текст', kind: 'multiline' },
+        { key: 'html', label: 'HTML', kind: 'html', hint: HTML_HINT },
+        { key: 'items', label: 'Пункты', kind: 'list' },
+    ],
+    divider: [
+        { key: 'orientation', label: 'Направление', kind: 'enum', options: ['horizontal', 'vertical'] },
+        { key: 'label', label: 'Подпись', kind: 'text' },
+    ],
+    icon: [
+        { key: 'name', label: 'Название', kind: 'text' },
+        { key: 'size', label: 'Размер, px', kind: 'number' },
+        { key: 'color', label: 'Цвет', kind: 'color' },
+        { key: 'label', label: 'Подпись', kind: 'text' },
+    ],
+    spacer: [{ key: 'height', label: 'Высота, px', kind: 'number' }],
+    map: [
+        { key: 'address', label: 'Адрес', kind: 'text' },
+        { key: 'src', label: 'Ссылка на карту', kind: 'url' },
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+    ],
+    embed: [
+        { key: 'src', label: 'Ссылка', kind: 'url' },
+        { key: 'embedUrl', label: 'Embed-ссылка', kind: 'url' },
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+        { key: 'aspect', label: 'Пропорции', kind: 'text' },
+    ],
+};
+
+function itemSchema(nodeType: NodeType, listKey: string): ItemField[] {
+    if (listKey === 'files' || (nodeType === 'document' && listKey === 'items')) {
+        return [
+            { key: 'src', label: 'Файл', kind: 'media' },
+            { key: 'label', label: 'Название', kind: 'text' },
+            { key: 'title', label: 'Заголовок', kind: 'text' },
+        ];
+    }
+    if (nodeType === 'accordion') {
+        return [
+            { key: 'title', label: 'Вопрос', kind: 'text' },
+            { key: 'content', label: 'Ответ', kind: 'multiline' },
+        ];
+    }
+    if (listKey === 'slides' || nodeType === 'gallery' || nodeType === 'slider') {
+        return [
+            { key: 'src', label: 'Изображение', kind: 'media' },
+            { key: 'alt', label: 'Alt', kind: 'text' },
+            { key: 'caption', label: 'Подпись', kind: 'text' },
+            { key: 'url', label: 'Ссылка', kind: 'url' },
+            { key: 'variants', label: 'Варианты', kind: 'variants' },
+        ];
+    }
+
+    return [
+        { key: 'text', label: 'Текст', kind: 'multiline' },
+        { key: 'title', label: 'Заголовок', kind: 'text' },
+        { key: 'content', label: 'Доп. текст', kind: 'multiline' },
+        { key: 'src', label: 'Изображение', kind: 'media' },
+        { key: 'caption', label: 'Подпись', kind: 'text' },
+    ];
+}
+
+function blankItem(nodeType: NodeType, listKey: string, schema: ItemField[]): Record<string, unknown> {
+    const seed = listKey === 'files'
+        ? 'Новый файл'
+        : listKey === 'slides' || nodeType === 'gallery' || nodeType === 'slider'
+            ? 'Новый слайд'
+            : nodeType === 'accordion' ? 'Новый вопрос' : 'Новый пункт';
+    const item: Record<string, unknown> = {};
+    let seeded = false;
+    for (const field of schema) {
+        if (field.kind === 'variants') {
+            item[field.key] = {};
+            continue;
+        }
+        if (!seeded && (field.kind === 'text' || field.kind === 'multiline')) {
+            item[field.key] = seed;
+            seeded = true;
+            continue;
+        }
+        item[field.key] = '';
+    }
+    if (!seeded) {
+        item.text = seed;
+    }
+
+    return item;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function displayValue(value: unknown): string {
+    if (value === undefined || value === null) {
+        return '';
+    }
+
+    return typeof value === 'string' ? value : String(value);
+}
 
 function Field({
     label,
@@ -158,8 +374,8 @@ function Field({
     const id = useId();
     const openMedia = useContext(MediaPickContext);
     const normalizedColor = safeColor(value, '#0A4093');
-    const displayValue =
-        type === 'color' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(normalizedColor) ? normalizedColor : type === 'color' ? '#0A4093' : value;
+    const displayValue = type === 'color' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(normalizedColor) ? normalizedColor : value;
+
     return (
         <div className="ed-field">
             <label className="ed-field__label" htmlFor={id}>
@@ -167,7 +383,7 @@ function Field({
             </label>
             <div className="ed-field__control">
                 {multiline ? (
-                    <textarea id={id} value={value} rows={5} placeholder={placeholder} disabled={!canEdit} onChange={(event) => onChange(event.target.value)} />
+                    <textarea id={id} value={value} rows={4} placeholder={placeholder} disabled={!canEdit} onChange={(event) => onChange(event.target.value)} />
                 ) : (
                     <input id={id} type={type} value={displayValue} placeholder={placeholder} disabled={!canEdit} onChange={(event) => onChange(event.target.value)} />
                 )}
@@ -184,6 +400,7 @@ function Field({
 
 function ToggleField({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange(value: boolean): void; disabled?: boolean }) {
     const id = useId();
+
     return (
         <div className="ed-toggle">
             <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
@@ -193,47 +410,192 @@ function ToggleField({ label, checked, onChange, disabled = false }: { label: st
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
+    // Controlled state keeps the user's open/closed choice through re-renders.
+    const [open, setOpen] = useState(true);
+
     return (
-        <details className="ed-inspector-section" open>
+        <details className="ed-inspector-section" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
             <summary>{title}</summary>
             <div className="ed-inspector-section__body">{children}</div>
         </details>
     );
 }
 
-function ListEditor({
+const SUGGESTED_VARIANT_KEYS = ['320', '640', '1024', '1600', '2x', 'sd', 'hd'];
+
+function VariantKeyInput({
+    value,
+    onCommit,
+}: {
+    value: string;
+    onCommit(next: string): boolean;
+}) {
+    const [draft, setDraft] = useState(value);
+
+    const commit = (): void => {
+        const next = draft.trim().toLowerCase();
+        if (next === '' || next === value) {
+            setDraft(value);
+            return;
+        }
+        if (! onCommit(next)) {
+            setDraft(value);
+        }
+    };
+
+    return (
+        <input
+            className="ed-kv__key-input"
+            aria-label={`Ключ варианта ${value}`}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                }
+                if (event.key === 'Escape') {
+                    setDraft(value);
+                    event.currentTarget.blur();
+                }
+            }}
+        />
+    );
+}
+
+function KeyValueEditor({
     label,
     value,
     onChange,
     canEdit,
+    mediaPathPrefix,
 }: {
     label: string;
     value: unknown;
-    onChange(next: unknown[]): void;
+    onChange(next: Record<string, string> | undefined): void;
     canEdit: boolean;
+    mediaPathPrefix?: string;
 }) {
-    const items = Array.isArray(value) ? value : [];
-    const fieldsFor = (item: unknown): string[] => {
-        if (item !== null && typeof item === 'object') {
-            const keys = Object.keys(item as Record<string, unknown>);
+    const id = useId();
+    const record = asRecord(value) ?? {};
+    const entries = Object.entries(record).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
 
-            return LIST_FIELDS.filter((key) => keys.includes(key)).concat(keys.filter((key) => !LIST_FIELDS.includes(key)).slice(0, 4));
+    const add = (): void => {
+        const suggested = SUGGESTED_VARIANT_KEYS.find((key) => ! Object.prototype.hasOwnProperty.call(record, key));
+        let key = suggested;
+        if (key === undefined) {
+            let width = 2000;
+            while (Object.prototype.hasOwnProperty.call(record, String(width))) {
+                width += 320;
+            }
+            key = String(width);
         }
-
-        return ['value'];
+        onChange({ ...record as Record<string, string>, [key]: '' } as Record<string, string>);
     };
 
-    const updateItem = (index: number, key: string, fieldValue: string): void => {
-        const next = items.map((item, itemIndex) => {
-            if (itemIndex !== index) {
-                return item;
-            }
-            if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
-                return { ...(item as Record<string, unknown>), [key]: fieldValue };
-            }
+    const rename = (from: string, rawTo: string): boolean => {
+        const to = rawTo.trim().toLowerCase();
+        if (to === '' || to === from || Object.prototype.hasOwnProperty.call(record, to)) {
+            return false;
+        }
 
-            return fieldValue;
-        });
+        const next: Record<string, string> = {};
+        for (const [key, url] of Object.entries(record as Record<string, string>)) {
+            next[key === from ? to : key] = url;
+        }
+        onChange(next);
+
+        return true;
+    };
+
+    const write = (key: string, url: string): void => {
+        const next: Record<string, string> = { ...record as Record<string, string> };
+        if (url === '') {
+            delete next[key];
+        } else {
+            next[key] = url;
+        }
+        onChange(Object.keys(next).length === 0 ? undefined : next);
+    };
+
+    return (
+        <div className="ed-list">
+            <div className="ed-list__head">
+                <span>{label}</span>
+                <button type="button" className="ed-btn ed-btn--tiny" disabled={!canEdit} onClick={add}>
+                    <Icon name="plus" /> Добавить
+                </button>
+            </div>
+            {entries.length === 0 ? <p className="ed-field__hint">Нет вариантов. Добавьте URL для ширины или качества.</p> : null}
+            {entries.map(([key, url]) => (
+                <div className="ed-list__item ed-kv" key={key}>
+                    <VariantKeyInput value={key} onCommit={(next) => rename(key, next)} />
+                    <Field
+                        label={`URL для ${key}`}
+                        value={url}
+                        type="url"
+                        canEdit={canEdit}
+                        mediaKey={mediaPathPrefix ? `${mediaPathPrefix}.${key}` : undefined}
+                        onChange={(next) => write(key, next)}
+                    />
+                    <button
+                        type="button"
+                        className="ed-btn ed-btn--tiny ed-btn--danger"
+                        aria-label={`Удалить вариант ${key}`}
+                        disabled={!canEdit}
+                        onClick={() => write(key, '')}
+                    >
+                        <Icon name="trash" />
+                    </button>
+                </div>
+            ))}
+            <span className="ed-sr-only" id={`${id}-hint`}>Ключ варианта можно изменить: ширина (320, 640), DPR (2x, 1.5x) или качество (sd, hd).</span>
+        </div>
+    );
+}
+
+function ListEditor({
+    label,
+    value,
+    schema,
+    nodeType,
+    canEdit,
+    onChange,
+}: {
+    label: string;
+    value: unknown;
+    schema: ItemField[];
+    nodeType: NodeType;
+    canEdit: boolean;
+    onChange(next: unknown[]): void;
+}) {
+    const idPrefix = useId().replace(/:/g, '');
+    const openMedia = useContext(MediaPickContext);
+    const items = Array.isArray(value) ? value : [];
+
+    const writeItem = (index: number, key: string, raw: unknown): void => {
+        const current = items[index];
+        const record = asRecord(current);
+        const next = [...items];
+        const cleared = raw === '' || raw === undefined || raw === null;
+        if (record) {
+            const updated: Record<string, unknown> = { ...record };
+            if (cleared) {
+                delete updated[key];
+            } else {
+                updated[key] = raw;
+            }
+            next[index] = updated;
+        } else if (key === 'text' || key === 'value') {
+            next[index] = cleared ? '' : raw;
+        } else {
+            const updated: Record<string, unknown> = { text: displayValue(current) };
+            if (!cleared) {
+                updated[key] = raw;
+            }
+            next[index] = updated;
+        }
         onChange(next);
     };
 
@@ -251,48 +613,141 @@ function ListEditor({
         <div className="ed-list">
             <div className="ed-list__head">
                 <span>{label}</span>
-                <button type="button" className="ed-btn ed-btn--tiny" disabled={!canEdit} onClick={() => onChange([...items, {}])}>
+                <button
+                    type="button"
+                    className="ed-btn ed-btn--tiny"
+                    disabled={!canEdit || items.length >= 100}
+                    title={items.length >= 100 ? 'Достигнут лимит в 100 элементов' : undefined}
+                    onClick={() => onChange([...items, blankItem(nodeType, label, schema)])}
+                >
                     <Icon name="plus" /> Добавить
                 </button>
             </div>
-            {items.length === 0 ? <p className="ed-field__hint">Список пуст.</p> : null}
-            {items.map((item, index) => (
-                <div className="ed-list__item" key={index}>
-                    <div className="ed-list__item-head">
-                        <strong>№ {index + 1}</strong>
-                        <span>
-                            <button type="button" className="ed-btn ed-btn--icon ed-btn--tiny" aria-label={`Переместить элемент ${index + 1} выше`} disabled={!canEdit || index === 0} onClick={() => move(index, -1)}>
-                                ↑
-                            </button>
-                            <button type="button" className="ed-btn ed-btn--icon ed-btn--tiny" aria-label={`Переместить элемент ${index + 1} ниже`} disabled={!canEdit || index === items.length - 1} onClick={() => move(index, 1)}>
-                                ↓
-                            </button>
-                            <button
-                                type="button"
-                                className="ed-btn ed-btn--icon ed-btn--tiny ed-btn--danger"
-                                aria-label={`Удалить элемент ${index + 1}`}
-                                disabled={!canEdit}
-                                onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}
-                            >
-                                <Icon name="trash" />
-                            </button>
-                        </span>
-                    </div>
-                    {fieldsFor(item).map((key) => {
-                        const raw = item !== null && typeof item === 'object' ? (item as Record<string, unknown>)[key] : item;
-                        const id = `${label}-${index}-${key}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+            {items.length === 0 ? <p className="ed-field__hint">Список пуст. Добавьте первый элемент.</p> : null}
+            {items.map((item, index) => {
+                const record = asRecord(item);
+                const itemFields: ItemField[] = record
+                    ? schema
+                    : [{ key: 'text', label: 'Значение', kind: 'multiline' }];
 
-                        return (
-                            <div className="ed-field ed-field--compact" key={key}>
-                                <label className="ed-field__label" htmlFor={id}>
-                                    {key}
-                                </label>
-                                <input id={id} value={plainText(raw, 500)} disabled={!canEdit} onChange={(event) => updateItem(index, key, event.target.value)} />
-                            </div>
-                        );
-                    })}
+                return (
+                    <div className="ed-list__item" key={index}>
+                        <div className="ed-list__item-head">
+                            <strong>№ {index + 1}</strong>
+                            <span>
+                                <button type="button" className="ed-btn ed-btn--icon ed-btn--tiny" aria-label={`Переместить элемент ${index + 1} выше`} disabled={!canEdit || index === 0} onClick={() => move(index, -1)}>
+                                    ↑
+                                </button>
+                                <button type="button" className="ed-btn ed-btn--icon ed-btn--tiny" aria-label={`Переместить элемент ${index + 1} ниже`} disabled={!canEdit || index === items.length - 1} onClick={() => move(index, 1)}>
+                                    ↓
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ed-btn ed-btn--icon ed-btn--tiny ed-btn--danger"
+                                    aria-label={`Удалить элемент ${index + 1}`}
+                                    disabled={!canEdit}
+                                    onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}
+                                >
+                                    <Icon name="trash" />
+                                </button>
+                            </span>
+                        </div>
+                        {itemFields.map((field) => {
+                            const raw = record ? record[field.key] : item;
+                            const fieldId = `${idPrefix}-${index}-${field.key}`;
+                            if (field.kind === 'variants') {
+                                return (
+                                    <KeyValueEditor
+                                        key={field.key}
+                                        label={field.label}
+                                        value={raw}
+                                        canEdit={canEdit}
+                                        mediaPathPrefix={`props.${label}.${index}.${field.key}`}
+                                        onChange={(next) => writeItem(index, field.key, next)}
+                                    />
+                                );
+                            }
+
+                            return (
+                                <div className="ed-field ed-field--compact" key={field.key}>
+                                    <label className="ed-field__label" htmlFor={fieldId}>
+                                        {field.label}
+                                    </label>
+                                    <div className="ed-field__control">
+                                        {field.kind === 'multiline' ? (
+                                            <textarea id={fieldId} value={displayValue(raw)} rows={2} disabled={!canEdit} onChange={(event) => writeItem(index, field.key, event.target.value)} />
+                                        ) : (
+                                            <input
+                                                id={fieldId}
+                                                type={field.kind === 'url' ? 'url' : 'text'}
+                                                value={displayValue(raw)}
+                                                disabled={!canEdit}
+                                                onChange={(event) => writeItem(index, field.key, event.target.value)}
+                                            />
+                                        )}
+                                        {field.kind === 'media' ? (
+                                            <button
+                                                type="button"
+                                                className="ed-btn ed-btn--icon"
+                                                aria-label={`Выбрать медиа для «${field.label}» в элементе ${index + 1}`}
+                                                title="Выбрать из медиатеки"
+                                                disabled={!canEdit}
+                                                onClick={() => openMedia(`props.${label}.${index}.${field.key}`)}
+                                            >
+                                                <Icon name="upload" />
+                                            </button>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function BackgroundPropEditor({
+    value,
+    canEdit,
+    onChange,
+}: {
+    value: unknown;
+    canEdit: boolean;
+    onChange(next: Record<string, unknown> | undefined): void;
+}) {
+    const openMedia = useContext(MediaPickContext);
+    const record = asRecord(value);
+    const type = record?.type === 'image' ? 'image' : 'color';
+    const color = safeColor(record?.color, '#0A4093');
+    const imageUrl = typeof record?.imageUrl === 'string' ? record.imageUrl : '';
+
+    const write = (patch: Record<string, unknown>): void => {
+        onChange({ type, color, imageUrl, ...patch });
+    };
+
+    return (
+        <div className="ed-field">
+            <span className="ed-field__label">Фон блока</span>
+            <div className="ed-field__control">
+                <select aria-label="Тип фона блока" value={type} disabled={!canEdit} onChange={(event) => write({ type: event.target.value })}>
+                    <option value="color">Цвет</option>
+                    <option value="image">Изображение</option>
+                </select>
+                <input aria-label="Цвет фона блока" type="color" value={color} disabled={!canEdit} onChange={(event) => write({ color: event.target.value })} />
+            </div>
+            {type === 'image' ? (
+                <div className="ed-field__control">
+                    <input aria-label="URL фона блока" type="url" placeholder="/storage/..." value={imageUrl} disabled={!canEdit} onChange={(event) => write({ imageUrl: event.target.value })} />
+                    <button type="button" className="ed-btn ed-btn--icon" aria-label="Выбрать фон из медиатеки" disabled={!canEdit} onClick={() => openMedia('props.background.imageUrl')}>
+                        <Icon name="upload" />
+                    </button>
                 </div>
-            ))}
+            ) : null}
+            <button type="button" className="ed-btn ed-btn--tiny" disabled={!canEdit} onClick={() => onChange(undefined)}>
+                Сбросить фон
+            </button>
         </div>
     );
 }
@@ -313,13 +768,30 @@ export function Inspector({
     onOpenMedia,
 }: InspectorProps) {
     const [tab, setTab] = useState<Tab>('content');
+    const idPrefix = useId().replace(/:/g, '');
     const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ content: null, style: null, responsive: null, settings: null });
     const isRoot = node.id === document.nodes[0]?.id;
     const tabs: Tab[] = ['content', 'style', 'responsive', 'settings'];
+    const editable = canEdit && !node.locked;
 
-    const setProp = (key: string, value: unknown): void => onUpdateNode(node.id, { props: { [key]: value } });
-    const setStyle = (key: string, value: StyleValue | undefined): void => onUpdateNode(node.id, { styles: { [key]: value } });
-    const setResponsive = (key: ResponsiveKey, value: StyleValue | undefined): void => onUpdateNode(node.id, { responsive: { [device]: { [key]: value } } });
+    const setProp = (key: string, value: unknown): void =>
+        onUpdateNode(node.id, {
+            props: { [key]: value },
+            coalesceKey: `prop:${key}`,
+            coalesceAt: Date.now(),
+        });
+    const setStyle = (key: string, value: StyleValue | undefined): void =>
+        onUpdateNode(node.id, {
+            styles: { [key]: value },
+            coalesceKey: `style:${key}`,
+            coalesceAt: Date.now(),
+        });
+    const setResponsive = (key: ResponsiveKey, value: StyleValue | undefined): void =>
+        onUpdateNode(node.id, {
+            responsive: { [device]: { [key]: value } },
+            coalesceKey: `responsive:${device}:${key}`,
+            coalesceAt: Date.now(),
+        });
 
     const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, current: Tab): void => {
         const index = tabs.indexOf(current);
@@ -340,52 +812,140 @@ export function Inspector({
         }
     };
 
-    const renderContent = (): ReactNode => {
-        const keys = Object.keys(node.props);
-        if (keys.length === 0) {
-            return <p className="ed-empty">У этого блока нет контентных полей.</p>;
-        }
-
-        return keys.map((key) => {
-            const value = node.props[key];
-            if (CONTENT_LIST_KEYS.includes(key) || (Array.isArray(value) && value.length > 0)) {
-                return <ListEditor key={key} label={key} value={value} canEdit={canEdit && !node.locked} onChange={(next) => setProp(key, next)} />;
-            }
-            if (typeof value === 'boolean') {
-                return <ToggleField key={key} label={key} checked={value} disabled={!canEdit || node.locked} onChange={(next) => setProp(key, next)} />;
-            }
-            if (typeof value === 'number') {
-                return (
-                    <Field
-                        key={key}
-                        label={key}
-                        type="number"
-                        value={String(value)}
-                        canEdit={canEdit && !node.locked}
-                        onChange={(next) => setProp(key, next === '' ? null : Number(next))}
-                    />
-                );
-            }
-            if (value !== null && typeof value === 'object') {
-                return <p className="ed-field__hint" key={key}>{key}: {plainText(JSON.stringify(value), 100)}</p>;
-            }
-            const urlField = CONTENT_URL_KEYS.includes(key);
-            const mediaField = ['src', 'imageUrl', 'poster'].includes(key);
-
+    const renderPropField = (field: PropField): ReactNode => {
+        const raw = node.props[field.key];
+        if (field.kind === 'list') {
             return (
-                <Field
-                    key={key}
-                    label={key}
-                    value={typeof value === 'string' ? value : ''}
-                    type={urlField ? 'url' : 'text'}
-                    multiline={key === 'html' || key === 'content'}
-                    mediaKey={mediaField && canEdit && !node.locked ? `props.${key}` : undefined}
-                    canEdit={canEdit && !node.locked}
-                    hint={urlField ? 'Только http(s) или относительные ссылки.' : undefined}
-                    onChange={(next) => setProp(key, next)}
+                <ListEditor
+                    key={field.key}
+                    label={field.key}
+                    value={raw}
+                    schema={itemSchema(node.type, field.key)}
+                    nodeType={node.type}
+                    canEdit={editable}
+                    onChange={(next) => setProp(field.key, next)}
                 />
             );
-        });
+        }
+        if (field.kind === 'variants') {
+            return (
+                <KeyValueEditor
+                    key={field.key}
+                    label={field.label}
+                    value={raw}
+                    canEdit={editable}
+                    mediaPathPrefix={`props.${field.key}`}
+                    onChange={(next) => setProp(field.key, next)}
+                />
+            );
+        }
+        if (field.kind === 'background') {
+            return <BackgroundPropEditor key={field.key} value={raw} canEdit={editable} onChange={(next) => setProp(field.key, next)} />;
+        }
+        if (field.kind === 'boolean') {
+            return <ToggleField key={field.key} label={field.label} checked={raw === true} disabled={!editable} onChange={(next) => setProp(field.key, next)} />;
+        }
+        if (field.kind === 'enum') {
+            return (
+                <div className="ed-field" key={field.key}>
+                    <label className="ed-field__label" htmlFor={`${idPrefix}-prop-${field.key}`}>{field.label}</label>
+                    <select
+                        id={`${idPrefix}-prop-${field.key}`}
+                        value={displayValue(raw)}
+                        disabled={!editable}
+                        onChange={(event) => {
+                            const next = event.target.value;
+                            setProp(field.key, next === '' ? undefined : field.key === 'level' ? Number(next) : next);
+                        }}
+                    >
+                        <option value="">—</option>
+                        {(field.options ?? []).map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                        ))}
+                    </select>
+                </div>
+            );
+        }
+
+        return (
+            <Field
+                key={field.key}
+                label={field.label}
+                value={displayValue(raw)}
+                type={field.kind === 'number' ? 'number' : field.kind === 'url' ? 'url' : field.kind === 'color' ? 'color' : 'text'}
+                multiline={field.kind === 'multiline' || field.kind === 'html'}
+                mediaKey={field.media && editable ? `props.${field.key}` : undefined}
+                canEdit={editable}
+                hint={field.hint ?? (field.kind === 'url' ? URL_HINT : undefined)}
+                onChange={(next) => setProp(field.key, next === '' ? undefined : field.kind === 'number' ? Number(next) : next)}
+            />
+        );
+    };
+
+    const renderContent = (): ReactNode => {
+        const fields = PROP_FIELDS[node.type] ?? [];
+        const known = new Set(fields.map((field) => field.key));
+        const extras = Object.keys(node.props).filter((key) => !known.has(key));
+
+        return (
+            <>
+                <Section title="Содержимое">
+                    {fields.length === 0 && extras.length === 0 ? <p className="ed-empty">У этого блока нет контентных полей.</p> : null}
+                    {fields.map(renderPropField)}
+                </Section>
+                {extras.length > 0 ? (
+                    <Section title="Дополнительные поля">
+                        {extras.map((key) => {
+                            const raw = node.props[key];
+                            if (Array.isArray(raw)) {
+                                return (
+                                    <ListEditor
+                                        key={key}
+                                        label={key}
+                                        value={raw}
+                                        schema={itemSchema(node.type, key)}
+                                        nodeType={node.type}
+                                        canEdit={editable}
+                                        onChange={(next) => setProp(key, next)}
+                                    />
+                                );
+                            }
+                            if (typeof raw === 'boolean') {
+                                return <ToggleField key={key} label={key} checked={raw} disabled={!editable} onChange={(next) => setProp(key, next)} />;
+                            }
+                            if (raw !== null && typeof raw === 'object') {
+                                const record = asRecord(raw);
+                                const strings = record ? Object.entries(record).filter(([, entry]) => typeof entry === 'string') : [];
+                                if (record && strings.length === Object.keys(record).length) {
+                                    return (
+                                        <KeyValueEditor
+                                            key={key}
+                                            label={key}
+                                            value={raw}
+                                            canEdit={editable}
+                                            onChange={(next) => setProp(key, next)}
+                                        />
+                                    );
+                                }
+
+                                return <p className="ed-field__hint" key={key}>{key}: {plainText(JSON.stringify(raw), 120)}</p>;
+                            }
+
+                            return (
+                                <Field
+                                    key={key}
+                                    label={key}
+                                    value={displayValue(raw)}
+                                    type={typeof raw === 'number' ? 'number' : 'text'}
+                                    canEdit={editable}
+                                    onChange={(next) => setProp(key, next === '' ? undefined : typeof raw === 'number' ? Number(next) : next)}
+                                />
+                            );
+                        })}
+                    </Section>
+                ) : null}
+            </>
+        );
     };
 
     const renderStyle = (): ReactNode =>
@@ -393,22 +953,21 @@ export function Inspector({
             <Section title={group.label} key={group.label}>
                 {group.fields.map((field) => {
                     const raw = node.styles[field.key];
-                    const disabled = !canEdit || node.locked;
                     const update = (value: StyleValue | undefined): void => setStyle(field.key, value);
 
                     if (field.kind === 'boolean') {
-                        return <ToggleField key={field.key} label={field.label} checked={raw === true} disabled={disabled} onChange={(value) => update(value)} />;
+                        return <ToggleField key={field.key} label={field.label} checked={raw === true} disabled={!editable} onChange={(value) => update(value ? true : undefined)} />;
                     }
                     if (field.kind === 'enum' || field.kind === 'font') {
                         const options = field.kind === 'font'
                             ? ['Geometria', 'Inter', 'Instrument Sans', 'Arial', 'Georgia', 'Times New Roman', 'Verdana', 'Tahoma', 'Courier New', 'system-ui']
                             : field.options ?? [];
-                        const id = `style-${field.key}`;
+                        const id = `${idPrefix}-style-${field.key}`;
 
                         return (
                             <div className="ed-field" key={field.key}>
                                 <label className="ed-field__label" htmlFor={id}>{field.label}</label>
-                                <select id={id} value={typeof raw === 'string' ? raw : ''} disabled={disabled} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)}>
+                                <select id={id} value={displayValue(raw)} disabled={!editable} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)}>
                                     <option value="">—</option>
                                     {options.map((option) => (
                                         <option key={option} value={option}>{option}</option>
@@ -423,10 +982,10 @@ export function Inspector({
 
                         return (
                             <div className="ed-field" key={field.key}>
-                                <label className="ed-field__label" htmlFor={`style-${field.key}`}>{field.label}</label>
+                                <label className="ed-field__label" htmlFor={`${idPrefix}-style-${field.key}`}>{field.label}</label>
                                 <div className="ed-field__control">
-                                    <input id={`style-${field.key}`} type="color" value={hex} disabled={disabled} onChange={(event) => update(event.target.value)} />
-                                    <input aria-label={`${field.label} — значение`} value={color} placeholder="#0A4093" disabled={disabled} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)} />
+                                    <input id={`${idPrefix}-style-${field.key}`} type="color" value={hex} disabled={!editable} onChange={(event) => update(event.target.value)} />
+                                    <input aria-label={`${field.label} — значение`} value={color} placeholder="#0A4093" disabled={!editable} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)} />
                                 </div>
                             </div>
                         );
@@ -437,8 +996,8 @@ export function Inspector({
                                 key={field.key}
                                 label={field.label}
                                 type="number"
-                                value={raw === undefined || raw === null ? '' : String(raw)}
-                                canEdit={!disabled}
+                                value={displayValue(raw)}
+                                canEdit={editable}
                                 onChange={(next) => update(next === '' ? undefined : Number(next))}
                             />
                         );
@@ -448,10 +1007,11 @@ export function Inspector({
                         <Field
                             key={field.key}
                             label={field.label}
-                            value={typeof raw === 'string' ? raw : ''}
+                            value={displayValue(raw)}
                             type="url"
-                            canEdit={!disabled}
-                            mediaKey={disabled ? undefined : `styles.${field.key}`}
+                            canEdit={editable}
+                            mediaKey={editable ? `styles.${field.key}` : undefined}
+                            hint={URL_HINT}
                             onChange={(next) => update(next === '' ? undefined : next)}
                         />
                     );
@@ -472,29 +1032,29 @@ export function Inspector({
                         </button>
                     ))}
                 </div>
-                <p className="ed-field__hint">Пустое поле сбрасывает переопределение для «{device}».</p>
+                <p className="ed-field__hint">Пустое поле удаляет переопределение для «{device}».</p>
                 <ToggleField
                     label={`Скрыть на ${device}`}
                     checked={values.hidden === true}
-                    disabled={!canEdit || node.locked}
-                    onChange={(value) => setResponsive('hidden', value)}
+                    disabled={!editable}
+                    onChange={(value) => setResponsive('hidden', value ? true : undefined)}
                 />
                 {numericKeys.map((key) => (
                     <Field
                         key={key}
                         label={key}
                         type="number"
-                        value={values[key] === undefined ? '' : String(values[key])}
-                        canEdit={canEdit && !node.locked}
+                        value={displayValue(values[key])}
+                        canEdit={editable}
                         onChange={(next) => setResponsive(key, next === '' ? undefined : Number(next))}
                     />
                 ))}
                 <div className="ed-field">
-                    <label className="ed-field__label" htmlFor="responsive-text-align">textAlign</label>
+                    <label className="ed-field__label" htmlFor={`${idPrefix}-responsive-text-align`}>textAlign</label>
                     <select
-                        id="responsive-text-align"
-                        value={typeof values.textAlign === 'string' ? values.textAlign : ''}
-                        disabled={!canEdit || node.locked}
+                        id={`${idPrefix}-responsive-text-align`}
+                        value={displayValue(values.textAlign)}
+                        disabled={!editable}
                         onChange={(event) => setResponsive('textAlign', event.target.value === '' ? undefined : event.target.value)}
                     >
                         <option value="">—</option>
@@ -513,12 +1073,12 @@ export function Inspector({
         return (
             <>
                 <Section title="Слой">
-                    <Field label="Имя" value={node.name} canEdit={canEdit && !node.locked} onChange={(value) => onRename(node.id, value)} />
-                    <ToggleField label="Видимый" checked={node.visible} disabled={!canEdit} onChange={() => onToggleVisible(node.id)} />
+                    <Field label="Имя" value={node.name} canEdit={editable} onChange={(value) => onRename(node.id, value)} />
+                    <ToggleField label="Видимый" checked={node.visible} disabled={!canEdit || isRoot} onChange={() => onToggleVisible(node.id)} />
                     <ToggleField label="Заблокирован" checked={node.locked} disabled={!canEdit || isRoot} onChange={() => onToggleLock(node.id)} />
                     <div className="ed-field">
-                        <label className="ed-field__label" htmlFor="node-id">ID</label>
-                        <input id="node-id" value={node.id} readOnly />
+                        <label className="ed-field__label" htmlFor={`${idPrefix}-node-id`}>ID</label>
+                        <input id={`${idPrefix}-node-id`} value={node.id} readOnly />
                     </div>
                     <p className="ed-field__hint">Тип: {node.type} · потомков: {node.children.length}</p>
                 </Section>
@@ -533,14 +1093,15 @@ export function Inspector({
                                 type="url"
                                 canEdit={canEdit}
                                 mediaKey={canEdit ? 'seo.ogImage' : undefined}
+                                hint={URL_HINT}
                                 onChange={(value) => onSetSeo({ ogImage: value === '' ? null : value })}
                             />
                             <ToggleField label="noindex" checked={document.seo.noindex} disabled={!canEdit} onChange={(value) => onSetSeo({ noindex: value })} />
                         </Section>
                         <Section title="Фон страницы">
                             <div className="ed-field">
-                                <label className="ed-field__label" htmlFor="bg-type">Тип фона</label>
-                                <select id="bg-type" value={background.type} disabled={!canEdit} onChange={(event) => onSetBackground({ type: event.target.value as PageDocument['background']['type'] })}>
+                                <label className="ed-field__label" htmlFor={`${idPrefix}-bg-type`}>Тип фона</label>
+                                <select id={`${idPrefix}-bg-type`} value={background.type} disabled={!canEdit} onChange={(event) => onSetBackground({ type: event.target.value as PageDocument['background']['type'] })}>
                                     <option value="color">Цвет</option>
                                     <option value="gradient">Градиент</option>
                                     <option value="image">Изображение</option>
@@ -557,6 +1118,7 @@ export function Inspector({
                                 type="url"
                                 canEdit={canEdit}
                                 mediaKey={canEdit ? 'background.imageUrl' : undefined}
+                                hint={URL_HINT}
                                 onChange={(value) => onSetBackground({ imageUrl: value === '' ? null : value })}
                             />
                             <Field label="Цвет оверлея" value={background.overlayColor} type="color" canEdit={canEdit} onChange={(value) => onSetBackground({ overlayColor: value })} />
@@ -575,42 +1137,59 @@ export function Inspector({
         );
     };
 
+    const tabLabel: Record<Tab, string> = {
+        content: 'Контент',
+        style: 'Стиль',
+        responsive: 'Адаптив',
+        settings: 'Настройки',
+    };
+
     return (
         <MediaPickContext.Provider value={onOpenMedia}>
-        <section className="ed-panel-section" aria-labelledby="ed-inspector-heading">
-            <div className="ed-panel-head">
-                <h2 id="ed-inspector-heading" className="ed-panel-head__title">
-                    Инспектор
-                </h2>
-                <span className="ed-panel-head__count">{node.name}</span>
-            </div>
-            <div className="ed-tabs" role="tablist" aria-label="Разделы инспектора">
+            <section className="ed-panel-section" aria-labelledby={`${idPrefix}-inspector-heading`}>
+                <div className="ed-panel-head">
+                    <h2 id={`${idPrefix}-inspector-heading`} className="ed-panel-head__title">
+                        Инспектор
+                    </h2>
+                    <span className="ed-panel-head__count">{node.name}</span>
+                </div>
+                <div className="ed-tabs" role="tablist" aria-label="Разделы инспектора">
+                    {tabs.map((item) => (
+                        <button
+                            key={item}
+                            type="button"
+                            role="tab"
+                            id={`${idPrefix}-tab-${item}`}
+                            ref={(element) => {
+                                tabRefs.current[item] = element;
+                            }}
+                            aria-selected={tab === item}
+                            aria-controls={`${idPrefix}-panel-${item}`}
+                            tabIndex={tab === item ? 0 : -1}
+                            onClick={() => setTab(item)}
+                            onKeyDown={(event) => handleTabKeyDown(event, item)}
+                        >
+                            {tabLabel[item]}
+                        </button>
+                    ))}
+                </div>
                 {tabs.map((item) => (
-                    <button
+                    <div
                         key={item}
-                        type="button"
-                        role="tab"
-                        id={`ed-tab-${item}`}
-                        ref={(element) => {
-                            tabRefs.current[item] = element;
-                        }}
-                        aria-selected={tab === item}
-                        aria-controls={`ed-panel-${item}`}
-                        tabIndex={tab === item ? 0 : -1}
-                        onClick={() => setTab(item)}
-                        onKeyDown={(event) => handleTabKeyDown(event, item)}
+                        className="ed-panel-body"
+                        role="tabpanel"
+                        id={`${idPrefix}-panel-${item}`}
+                        aria-labelledby={`${idPrefix}-tab-${item}`}
+                        hidden={tab !== item}
+                        tabIndex={0}
                     >
-                        {item === 'content' ? 'Контент' : item === 'style' ? 'Стиль' : item === 'responsive' ? 'Адаптив' : 'Настройки'}
-                    </button>
+                        {item === 'content' ? renderContent() : null}
+                        {item === 'style' ? renderStyle() : null}
+                        {item === 'responsive' ? renderResponsive() : null}
+                        {item === 'settings' ? renderSettings() : null}
+                    </div>
                 ))}
-            </div>
-            <div className="ed-panel-body" role="tabpanel" id={`ed-panel-${tab}`} aria-labelledby={`ed-tab-${tab}`} tabIndex={0}>
-                {tab === 'content' ? renderContent() : null}
-                {tab === 'style' ? renderStyle() : null}
-                {tab === 'responsive' ? renderResponsive() : null}
-                {tab === 'settings' ? renderSettings() : null}
-            </div>
-        </section>
+            </section>
         </MediaPickContext.Provider>
     );
 }

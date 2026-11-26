@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Models\Page;
+use App\Models\PageTemplate;
 use App\Models\User;
 use App\Policies\PagePolicy;
+use App\Policies\PageTemplatePolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -23,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Page::class, PagePolicy::class);
+        Gate::policy(PageTemplate::class, PageTemplatePolicy::class);
         Gate::policy(User::class, UserPolicy::class);
 
         Password::defaults(function () {

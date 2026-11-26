@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use InvalidArgumentException;
 
@@ -93,6 +94,17 @@ final class MediaController extends Controller
     /** @return array<string, mixed> */
     private function serialize(MediaAsset $asset): array
     {
+        $variantUrls = $this->variantUrls($asset);
+        $srcsetParts = [];
+        foreach ($variantUrls as $width => $url) {
+            if (ctype_digit((string) $width)) {
+                $srcsetParts[] = $url.' '.$width.'w';
+            }
+        }
+
+        $publicUrl = $asset->publicUrl();
+        $thumbnailUrl = $asset->variantUrl('thumb') ?? $asset->variantUrl('poster') ?? $publicUrl;
+
         return [
             'id' => $asset->id,
             'uuid' => $asset->uuid,
@@ -103,11 +115,65 @@ final class MediaController extends Controller
             'sizeBytes' => $asset->size_bytes,
             'width' => $asset->width,
             'height' => $asset->height,
-            'url' => $asset->publicUrl(),
-            'thumbnailUrl' => $asset->variantUrl('thumb') ?? $asset->variantUrl('poster') ?? $asset->publicUrl(),
-            'variants' => $asset->variants ?? [],
+            'durationSeconds' => $asset->duration_seconds === null ? null : (int) $asset->duration_seconds,
+            'url' => $publicUrl,
+            'posterUrl' => $this->posterUrl($asset),
+            'thumbnailUrl' => $thumbnailUrl,
+            'srcset' => implode(', ', $srcsetParts),
+            'variants' => $variantUrls,
+            'variantPaths' => $asset->variants ?? [],
             'metadata' => $asset->metadata ?? [],
             'createdAt' => $asset->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Numeric width descriptors plus the original named aliases are returned so
+     * the media picker can build both srcset entries and explicit variant URLs.
+     *
+     * @return array<int|string, string>
+     */
+    private function variantUrls(MediaAsset $asset): array
+    {
+        $widths = [
+            'thumb' => 320, 'sm' => 640, 'md' => 1024, 'lg' => 1600,
+            '320' => 320, '640' => 640, '1024' => 1024, '1600' => 1600,
+        ];
+
+        $numericUrls = [];
+        $namedUrls = [];
+        foreach (($asset->variants ?? []) as $name => $path) {
+            if (! is_string($path) || $path === '') {
+                continue;
+            }
+
+            $key = strtolower((string) $name);
+            $width = $widths[$key] ?? (ctype_digit($key) ? (int) $key : null);
+            if ($width === null || $width < 1 || $width > 4000) {
+                continue;
+            }
+
+            $url = Storage::disk($asset->disk)->url($path);
+            $numericUrls[$width] = $url;
+            if (in_array($key, ['thumb', 'sm', 'md', 'lg'], true)) {
+                $namedUrls[$key] = $url;
+            }
+        }
+
+        ksort($numericUrls);
+
+        return $numericUrls + $namedUrls;
+    }
+
+    private function posterUrl(MediaAsset $asset): ?string
+    {
+        $variants = is_array($asset->variants) ? $asset->variants : [];
+        $metadataVariants = data_get($asset->metadata ?? [], 'video.variants', []);
+        $metadataVariants = is_array($metadataVariants) ? $metadataVariants : [];
+        $posterPath = $variants['poster'] ?? $metadataVariants['poster'] ?? null;
+
+        return is_string($posterPath) && $posterPath !== ''
+            ? Storage::disk($asset->disk)->url($posterPath)
+            : null;
     }
 }

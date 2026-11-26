@@ -6,47 +6,6 @@
     $props = is_array($node['props'] ?? null) ? $node['props'] : [];
     $styles = is_array($node['styles'] ?? null) ? $node['styles'] : [];
 
-    $styleAttribute = static function (array $styles): string {
-        $clean = \App\Support\StyleCompiler::normalize($styles);
-        $parts = [];
-
-        foreach ($clean as $property => $value) {
-            if ($property === 'backgroundImage') {
-                continue;
-            }
-
-            if ($property === 'boxShadow') {
-                $parts[] = 'box-shadow:0 10px 30px rgba(10,64,147,.14)';
-                continue;
-            }
-
-            if ($property === 'gridColumns') {
-                $count = max(1, min(6, (int) $value));
-                $parts[] = 'display:grid';
-                $parts[] = 'grid-template-columns:repeat('.$count.',minmax(0,1fr))';
-                continue;
-            }
-
-            if ($property === 'blur') {
-                $parts[] = 'backdrop-filter:blur('.min(40, max(0, (float) $value)).'px)';
-                continue;
-            }
-
-            if ($property === 'opacity') {
-                $parts[] = 'opacity:'.max(0, min(1, (float) $value));
-                continue;
-            }
-
-            $kebab = strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $property));
-            $safeValue = preg_replace('/[^0-9a-zA-Z\.\-\,\s\%\(\)\/]+/', '', (string) $value);
-            if ($safeValue !== '') {
-                $parts[] = $kebab.':'.$safeValue;
-            }
-        }
-
-        return implode(';', $parts);
-    };
-
     $fieldMap = [
         'x' => ['styleKey' => 'left', 'suffix' => 'x', 'unit' => 'px', 'enum' => false],
         'y' => ['styleKey' => 'top', 'suffix' => 'y', 'unit' => 'px', 'enum' => false],
@@ -75,12 +34,7 @@
         $vars = [];
         $classes = [];
 
-        $mobile = is_array($node['responsive']['mobile'] ?? null) ? $node['responsive']['mobile'] : [];
-        if (! empty($mobile['hidden'])) {
-            $classes[] = 'node--hidden-mobile';
-        }
-
-        foreach (['tablet', 'desktop'] as $breakpoint) {
+        foreach (['mobile', 'tablet', 'desktop'] as $breakpoint) {
             $values = is_array($node['responsive'][$breakpoint] ?? null) ? $node['responsive'][$breakpoint] : [];
             if (! empty($values['hidden'])) {
                 $classes[] = 'node--hidden-'.$breakpoint;
@@ -101,24 +55,14 @@
             }
         }
 
-        return ['vars' => implode(';', $vars), 'classes' => implode(' ', $classes)];
+        return [
+            'vars' => implode(';', array_values(array_unique($vars))),
+            'classes' => implode(' ', array_values(array_unique($classes))),
+        ];
     };
 
-    $mobileStyles = [];
-    $mobileValues = is_array($node['responsive']['mobile'] ?? null) ? $node['responsive']['mobile'] : [];
-    foreach ($fieldMap as $key => $meta) {
-        if (! array_key_exists($key, $mobileValues)) {
-            continue;
-        }
-        $value = $responsiveValue($key, $mobileValues[$key], $meta);
-        if ($value === null) {
-            continue;
-        }
-        $mobileStyles[$meta['styleKey']] = $meta['enum'] ? $value : rtrim($value, 'px');
-    }
-
     $responsive = $responsiveAttributes($node);
-    $baseStyle = $styleAttribute(array_merge($styles, $mobileStyles));
+    $baseStyle = \App\Support\StyleCompiler::css($styles);
 
     $backgroundStyle = static function (array $background): string {
         $background = \App\Support\PageDocument::normalizeBackground($background);
@@ -170,37 +114,59 @@
 
     $cleanUrl = static fn (mixed $value): ?string => is_string($value) ? \App\Support\SafeUrl::sanitize($value) : null;
 
-    $srcsetFor = static function (array $props): string {
+    $srcsetFor = static function (array $source) use ($cleanUrl): string {
         $variants = [];
         foreach (['variants', 'imageVariants'] as $key) {
-            if (! empty($props[$key]) && is_array($props[$key])) {
-                $variants = $props[$key];
+            if (! empty($source[$key]) && is_array($source[$key])) {
+                $variants = $source[$key];
                 break;
             }
         }
 
+        $namedWidths = ['thumb' => 320, 'sm' => 640, 'md' => 1024, 'lg' => 1600];
         $pairs = [];
         foreach ($variants as $variant => $url) {
-            if (! is_string($url)) {
-                continue;
-            }
-            $safe = \App\Support\SafeUrl::sanitize($url);
+            $safe = $cleanUrl($url);
             if ($safe === null) {
                 continue;
             }
 
-            if ((is_int($variant) || (is_string($variant) && ctype_digit($variant))) && (int) $variant > 0) {
-                $descriptor = (int) $variant.'w';
-            } elseif (is_string($variant) && preg_match('/^\d+(?:\.\d+)?x$/', $variant)) {
-                $descriptor = $variant;
+            $name = strtolower((string) $variant);
+            if (ctype_digit($name) && (int) $name > 0) {
+                $descriptor = (int) $name.'w';
+            } elseif (isset($namedWidths[$name])) {
+                $descriptor = $namedWidths[$name].'w';
+            } elseif (preg_match('/^\d+(?:\.\d+)?x$/', $name)) {
+                $descriptor = $name;
             } else {
                 continue;
             }
 
-            $pairs[] = $safe.' '.$descriptor;
+            $pairs[$descriptor] = $safe.' '.$descriptor;
         }
 
+        ksort($pairs, SORT_NUMERIC);
+
         return implode(', ', $pairs);
+    };
+
+    $safeMime = static function (mixed $value): ?string {
+        $mime = strtolower(trim(is_string($value) ? $value : ''));
+
+        return preg_match('#^video/[a-z0-9][a-z0-9.+-]{0,20}$#', $mime) === 1 ? $mime : null;
+    };
+
+    $mimeForUrl = static function (string $url): ?string {
+        $path = parse_url($url, PHP_URL_PATH);
+        $extension = strtolower(pathinfo(is_string($path) ? $path : '', PATHINFO_EXTENSION));
+
+        return match ($extension) {
+            'mp4', 'm4v' => 'video/mp4',
+            'webm' => 'video/webm',
+            'ogv', 'ogg' => 'video/ogg',
+            'mov' => 'video/quicktime',
+            default => null,
+        };
     };
 
     $loadAttributes = function () use ($renderState): array {
@@ -212,9 +178,19 @@
             : ['loading' => 'lazy'];
     };
 
-    $fit = strtolower((string) ($props['fit'] ?? 'cover'));
-    $fit = in_array($fit, ['contain', 'cover', 'fill', 'none', 'scale-down'], true) ? $fit : 'cover';
+    $fit = 'cover';
+    foreach ([$styles['objectFit'] ?? null, $props['fit'] ?? null] as $candidate) {
+        $candidateFit = strtolower(trim(is_string($candidate) ? $candidate : ''));
+        if (in_array($candidateFit, ['contain', 'cover', 'fill', 'none', 'scale-down'], true)) {
+            $fit = $candidateFit;
+            break;
+        }
+    }
+
     $radius = max(0, min(64, (int) ($props['radius'] ?? 0)));
+    $sizesAttribute = ($type === 'gallery' || $type === 'slider')
+        ? '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw'
+        : '(max-width: 639px) 100vw, 720px';
 @endphp
 
 @if (($node['visible'] ?? true))
@@ -269,8 +245,12 @@
         @elseif ($type === 'callout')
             @php
                 $body = $resolveBody($props);
+                $tone = strtolower(trim((string) ($props['tone'] ?? '')));
+                if (! in_array($tone, ['info', 'success', 'warning', 'danger'], true)) {
+                    $tone = 'info';
+                }
             @endphp
-            <aside class="node__callout" role="note">
+            <aside class="node__callout node__callout--{{ $tone }}" role="note">
                 @if (! empty($props['title']) && is_string($props['title']))
                     <strong class="node__callout-title">{{ $props['title'] }}</strong>
                 @endif
@@ -283,6 +263,7 @@
         @elseif ($type === 'list')
             @php
                 $body = $resolveBody($props);
+                $ordered = ! empty($props['ordered']);
             @endphp
             @if ($body['value'] !== '')
                 <div class="node__text">
@@ -292,12 +273,23 @@
                         {{ $body['value'] }}
                     @endif
                 </div>
-            @elseif (! empty($props['items']) && is_array($props['items']))
-                <ul class="node__text">
+            @endif
+            @if (! empty($props['items']) && is_array($props['items']))
+                <{{ $ordered ? 'ol' : 'ul' }} class="node__text">
                     @foreach ($props['items'] as $item)
-                        <li>{{ is_scalar($item) ? (string) $item : (string) ($item['text'] ?? $item['label'] ?? '') }}</li>
+                        @php
+                            $item = is_array($item) ? $item : [];
+                            $itemBody = $resolveBody($item);
+                        @endphp
+                        <li>
+                            @if ($itemBody['rich'])
+                                {!! $itemBody['value'] !!}
+                            @else
+                                {{ $itemBody['value'] !== '' ? $itemBody['value'] : (string) ($item['text'] ?? $item['label'] ?? '') }}
+                            @endif
+                        </li>
                     @endforeach
-                </ul>
+                </{{ $ordered ? 'ol' : 'ul' }}>
             @endif
         @elseif ($type === 'image')
             @php
@@ -308,19 +300,28 @@
                     $imageSrcset = $srcsetFor($props);
                     $imageWidth = isset($props['width']) && is_numeric($props['width']) ? max(1, min(4000, (int) $props['width'])) : null;
                     $imageHeight = isset($props['height']) && is_numeric($props['height']) ? max(1, min(4000, (int) $props['height'])) : null;
+                    $imageHref = $cleanUrl($props['href'] ?? null);
                     $load = $loadAttributes();
+                    $imageStyle = 'object-fit:'.$fit.($radius > 0 ? ';border-radius:'.$radius.'px' : '');
                 @endphp
                 <figure class="node__image node__image--{{ $fit }}">
-                    <img src="{{ $imageSrc }}"
-                         @if ($imageSrcset !== '') srcset="{{ $imageSrcset }}" @endif
-                         sizes="(max-width: 640px) 100vw, 720px"
-                         alt="{{ (string) ($props['alt'] ?? '') }}"
-                         @if ($imageWidth !== null) width="{{ $imageWidth }}" @endif
-                         @if ($imageHeight !== null) height="{{ $imageHeight }}" @endif
-                         loading="{{ $load['loading'] }}"
-                         @if (isset($load['fetchpriority'])) fetchpriority="{{ $load['fetchpriority'] }}" @endif
-                         decoding="async"
-                         class="@if ($radius > 0) is-rounded @endif">
+                    @if ($imageHref !== null)
+                        <a href="{{ $imageHref }}">
+                    @endif
+                        <img src="{{ $imageSrc }}"
+                             @if ($imageSrcset !== '') srcset="{{ $imageSrcset }}" @endif
+                             sizes="{{ $sizesAttribute }}"
+                             alt="{{ (string) ($props['alt'] ?? '') }}"
+                             @if ($imageWidth !== null) width="{{ $imageWidth }}" @endif
+                             @if ($imageHeight !== null) height="{{ $imageHeight }}" @endif
+                             loading="{{ $load['loading'] }}"
+                             @if (isset($load['fetchpriority'])) fetchpriority="{{ $load['fetchpriority'] }}" @endif
+                             decoding="async"
+                             style="{{ $imageStyle }}"
+                             class="@if ($radius > 0) is-rounded @endif">
+                    @if ($imageHref !== null)
+                        </a>
+                    @endif
                     @if (! empty($props['caption']) && is_string($props['caption']))
                         <figcaption class="node__caption">{{ $props['caption'] }}</figcaption>
                     @endif
@@ -331,26 +332,46 @@
                 $galleryItems = ! empty($props['items']) && is_array($props['items'])
                     ? $props['items']
                     : (is_array($props['slides'] ?? null) ? $props['slides'] : []);
+                $galleryColumns = isset($props['columns']) && is_numeric($props['columns'])
+                    ? max(1, min(6, (int) $props['columns']))
+                    : null;
+                $galleryStyle = $galleryColumns !== null && $type !== 'slider'
+                    ? 'grid-template-columns:repeat('.$galleryColumns.',minmax(0,1fr))'
+                    : '';
             @endphp
             @if ($galleryItems !== [])
                 <div class="node__gallery @if ($type === 'slider') node__slider @endif"
+                     @if ($galleryStyle !== '') style="{{ $galleryStyle }}" @endif
                      @if ($type === 'slider') role="region" aria-label="Галерея изображений" tabindex="0" @else role="group" aria-label="Галерея изображений" @endif>
                     @foreach ($galleryItems as $item)
                         @php
                             $item = is_array($item) ? $item : [];
-                            $itemSrc = $cleanUrl($item['src'] ?? $item['url'] ?? null);
+                            $itemSrc = $cleanUrl($item['src'] ?? $item['url'] ?? $item['imageUrl'] ?? null);
                         @endphp
                         @if ($itemSrc !== null)
                             @php
                                 $load = $loadAttributes();
+                                $itemFit = $fit;
+                                $candidateItemFit = strtolower(trim(is_string($item['fit'] ?? null) ? $item['fit'] : ''));
+                                if (in_array($candidateItemFit, ['contain', 'cover', 'fill', 'none', 'scale-down'], true)) {
+                                    $itemFit = $candidateItemFit;
+                                }
+                                $itemRadius = isset($item['radius']) && is_numeric($item['radius'])
+                                    ? max(0, min(64, (int) $item['radius']))
+                                    : $radius;
+                                $itemStyle = 'object-fit:'.$itemFit.($itemRadius > 0 ? ';border-radius:'.$itemRadius.'px' : '');
+                                $itemSrcset = $srcsetFor($item);
                             @endphp
-                            <figure class="node__gallery-item node__gallery-item--{{ $fit }}">
+                            <figure class="node__gallery-item node__gallery-item--{{ $itemFit }}">
                                 <img src="{{ $itemSrc }}"
+                                     @if ($itemSrcset !== '') srcset="{{ $itemSrcset }}" @endif
+                                     sizes="{{ $sizesAttribute }}"
                                      alt="{{ (string) ($item['alt'] ?? '') }}"
                                      loading="{{ $load['loading'] }}"
                                      @if (isset($load['fetchpriority'])) fetchpriority="{{ $load['fetchpriority'] }}" @endif
                                      decoding="async"
-                                     class="@if ($radius > 0) is-rounded @endif">
+                                     style="{{ $itemStyle }}"
+                                     class="@if ($itemRadius > 0) is-rounded @endif">
                                 @if (! empty($item['caption']) && is_string($item['caption']))
                                     <figcaption class="node__caption">{{ $item['caption'] }}</figcaption>
                                 @endif
@@ -358,33 +379,76 @@
                         @endif
                     @endforeach
                 </div>
+                @if (! empty($props['caption']) && is_string($props['caption']))
+                    <p class="node__caption">{{ $props['caption'] }}</p>
+                @endif
             @endif
         @elseif ($type === 'video')
             @php
-                $provider = strtolower((string) ($props['provider'] ?? 'local'));
-                $embedUrl = null;
-                if (! empty($props['embedUrl']) && is_string($props['embedUrl']) && \App\Support\SafeUrl::isEmbedHost($props['embedUrl'])) {
-                    $embedUrl = $cleanUrl($props['embedUrl']);
+                $provider = strtolower(trim((string) ($props['provider'] ?? '')));
+                $rawVideoSrc = is_string($props['src'] ?? null) ? $props['src'] : null;
+                $rawVideoEmbed = is_string($props['embedUrl'] ?? null) ? $props['embedUrl'] : null;
+                $embedProviders = ['youtube', 'youtube-nocookie', 'youtu.be', 'vimeo', 'rutube', 'vk', 'embed'];
+
+                $videoEmbedUrl = null;
+                foreach (array_values(array_filter([$rawVideoEmbed, $rawVideoSrc], static fn ($value): bool => is_string($value) && $value !== '')) as $candidate) {
+                    $converted = \App\Support\SafeUrl::embedUrl($candidate);
+                    if ($converted !== null) {
+                        $videoEmbedUrl = $converted;
+                        break;
+                    }
                 }
-                if ($embedUrl === null && ! empty($props['src']) && is_string($props['src']) && $provider !== 'local') {
-                    $embedUrl = \App\Support\SafeUrl::embedUrl($props['src']);
-                }
-                $localVideoSrc = $provider === 'local' ? $cleanUrl($props['src'] ?? null) : null;
+
+                $videoPath = $rawVideoSrc !== null ? (string) (parse_url($rawVideoSrc, PHP_URL_PATH) ?? $rawVideoSrc) : '';
+                $hasVideoExtension = preg_match('/\.(mp4|m4v|webm|ogv|ogg|mov)(?:[?#]|$)/i', $videoPath) === 1;
+                $isLocalPath = $rawVideoSrc !== null && preg_match('~^/(?:storage|images)/~', $rawVideoSrc) === 1;
+                $isExplicitEmbedProvider = in_array($provider, $embedProviders, true);
+                $useLocalVideo = $rawVideoSrc !== null
+                    && ! $isExplicitEmbedProvider
+                    && ($provider === 'local' || $provider === '' || $hasVideoExtension || $isLocalPath);
+                $localVideoSrc = $videoEmbedUrl === null && $useLocalVideo ? $cleanUrl($rawVideoSrc) : null;
+
                 $poster = $cleanUrl($props['poster'] ?? null);
                 $mediaTitle = ! empty($props['title']) && is_string($props['title']) ? $props['title'] : 'Видео';
+                $videoSources = [];
+                if ($localVideoSrc !== null) {
+                    $seenSources = [];
+                    $sourceCandidates = [[$localVideoSrc, $safeMime($props['mimeType'] ?? null) ?? $mimeForUrl($localVideoSrc)]];
+                    $videoVariants = is_array($props['variants'] ?? null) ? $props['variants'] : [];
+                    foreach (['sd', 'hd'] as $variantName) {
+                        if (! isset($videoVariants[$variantName])) {
+                            continue;
+                        }
+
+                        $variantSrc = $cleanUrl($videoVariants[$variantName]);
+                        if ($variantSrc !== null) {
+                            $sourceCandidates[] = [$variantSrc, $mimeForUrl($variantSrc) ?? $mimeForUrl($localVideoSrc)];
+                        }
+                    }
+
+                    foreach ($sourceCandidates as [$sourceSrc, $sourceType]) {
+                        if (isset($seenSources[$sourceSrc])) {
+                            continue;
+                        }
+                        $seenSources[$sourceSrc] = true;
+                        $videoSources[] = ['src' => $sourceSrc, 'type' => $sourceType];
+                    }
+                }
             @endphp
-            @if ($embedUrl !== null || $localVideoSrc !== null)
+            @if ($videoEmbedUrl !== null || $localVideoSrc !== null)
                 <div class="node__video">
-                    @if ($embedUrl !== null)
-                        <iframe src="{{ $embedUrl }}"
+                    @if ($videoEmbedUrl !== null)
+                        <iframe src="{{ $videoEmbedUrl }}"
                                 title="{{ $mediaTitle }}"
                                 loading="lazy"
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                                 allowfullscreen
                                 referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     @else
-                        <video controls preload="none" @if ($poster !== null) poster="{{ $poster }}" @endif>
-                            <source src="{{ $localVideoSrc }}">
+                        <video controls preload="none"@if ($poster !== null) poster="{{ $poster }}"@endif>
+                            @foreach ($videoSources as $source)
+                                <source src="{{ $source['src'] }}"@if ($source['type'] !== null) type="{{ $source['type'] }}"@endif>
+                            @endforeach
                             Ваш браузер не поддерживает воспроизведение видео.
                         </video>
                     @endif
@@ -396,10 +460,11 @@
         @elseif ($type === 'audio')
             @php
                 $audioSrc = $cleanUrl($props['src'] ?? null);
+                $audioControls = array_key_exists('controls', $props) ? (bool) $props['controls'] : true;
             @endphp
             @if ($audioSrc !== null)
                 <div class="node__audio">
-                    <audio controls preload="none" src="{{ $audioSrc }}"></audio>
+                    <audio preload="none" src="{{ $audioSrc }}" @if ($audioControls) controls @endif></audio>
                     @if (! empty($props['caption']) && is_string($props['caption']))
                         <p class="node__caption">{{ $props['caption'] }}</p>
                     @endif
@@ -409,22 +474,39 @@
             @php
                 $documentSrc = $cleanUrl($props['src'] ?? null);
                 $documentLabel = ! empty($props['label']) && is_string($props['label']) ? $props['label'] : 'Скачать документ';
+                $documentFiles = is_array($props['files'] ?? null) ? $props['files'] : [];
             @endphp
             <div class="node__document">
                 @if ($documentSrc !== null)
                     <a class="button button--secondary" href="{{ $documentSrc }}" target="_blank" rel="noopener noreferrer">{{ $documentLabel }}</a>
-                @else
+                @endif
+                @foreach ($documentFiles as $file)
+                    @php
+                        $file = is_array($file) ? $file : [];
+                        $fileHref = $cleanUrl($file['src'] ?? $file['url'] ?? $file['href'] ?? null);
+                        $fileLabel = ! empty($file['label']) && is_string($file['label'])
+                            ? $file['label']
+                            : ((string) ($file['title'] ?? $file['text'] ?? 'Скачать файл'));
+                    @endphp
+                    @if ($fileHref !== null)
+                        <a class="button button--ghost" href="{{ $fileHref }}" target="_blank" rel="noopener noreferrer">{{ $fileLabel }}</a>
+                    @endif
+                @endforeach
+                @if ($documentSrc === null && $documentFiles === [])
                     <span class="node__caption">{{ $documentLabel }}</span>
+                @endif
+                @if (! empty($props['caption']) && is_string($props['caption']))
+                    <span class="node__caption">{{ $props['caption'] }}</span>
                 @endif
             </div>
         @elseif ($type === 'button')
             @php
-                $buttonHref = $cleanUrl($props['href'] ?? null);
+                $buttonHref = $cleanUrl($props['href'] ?? $props['url'] ?? null);
                 $buttonLabel = ! empty($props['label']) && is_string($props['label'])
                     ? $props['label']
                     : ((string) ($props['text'] ?? 'Подробнее'));
                 $variant = strtolower((string) ($props['variant'] ?? 'primary'));
-                $variant = in_array($variant, ['primary', 'secondary', 'ghost'], true) ? $variant : 'primary';
+                $variant = in_array($variant, ['primary', 'secondary', 'accent', 'ghost'], true) ? $variant : 'primary';
                 $targetBlank = ! empty($props['targetBlank']);
             @endphp
             <div class="node__button-wrap">
@@ -432,6 +514,7 @@
                     <a class="button button--{{ $variant }} node__button"
                        href="{{ $buttonHref }}"
                        @if ($targetBlank) target="_blank" rel="noopener noreferrer" @endif>
+                        @if (! empty($props['icon']) && is_string($props['icon']))<span aria-hidden="true">{{ $props['icon'] }}</span>@endif
                         {{ $buttonLabel }}
                     </a>
                 @else
@@ -458,6 +541,9 @@
                         @endif
                     </h3>
                 @endif
+                @if (! empty($props['subtitle']) && is_string($props['subtitle']))
+                    <p class="node__caption">{{ $props['subtitle'] }}</p>
+                @endif
                 @if ($cardBody['value'] !== '')
                     <div class="node__card-body">
                         @if ($cardBody['rich'])
@@ -472,37 +558,50 @@
             @php
                 $accordionBody = $resolveBody($props);
             @endphp
-            @if ($accordionBody['value'] !== '')
+            @if ($accordionBody['value'] !== '' || (! empty($props['items']) && is_array($props['items'])))
                 <div class="node__accordion">
-                    <details class="node__accordion-item">
-                        <summary>{{ ! empty($props['title']) && is_string($props['title']) ? $props['title'] : 'Подробнее' }}</summary>
-                        <div class="node__accordion-body">
-                            @if ($accordionBody['rich'])
-                                {!! $accordionBody['value'] !!}
-                            @else
-                                {{ $accordionBody['value'] }}
+                    @if ($accordionBody['value'] !== '')
+                        <details class="node__accordion-item">
+                            <summary>{{ ! empty($props['title']) && is_string($props['title']) ? $props['title'] : 'Подробнее' }}</summary>
+                            <div class="node__accordion-body">
+                                @if ($accordionBody['rich'])
+                                    {!! $accordionBody['value'] !!}
+                                @else
+                                    {{ $accordionBody['value'] }}
+                                @endif
+                            </div>
+                        </details>
+                    @endif
+                    @if (! empty($props['items']) && is_array($props['items']))
+                        @foreach ($props['items'] as $item)
+                            @if (is_array($item))
+                                @php $itemBody = $resolveBody($item); @endphp
+                                <details class="node__accordion-item">
+                                    <summary>{{ (string) ($item['title'] ?? '') }}</summary>
+                                    <div class="node__accordion-body">
+                                        @if ($itemBody['rich'])
+                                            {!! $itemBody['value'] !!}
+                                        @else
+                                            {{ $itemBody['value'] }}
+                                        @endif
+                                    </div>
+                                </details>
                             @endif
-                        </div>
-                    </details>
-                </div>
-            @elseif (! empty($props['items']) && is_array($props['items']))
-                <div class="node__accordion">
-                    @foreach ($props['items'] as $item)
-                        @if (is_array($item))
-                            <details class="node__accordion-item">
-                                <summary>{{ (string) ($item['title'] ?? '') }}</summary>
-                                <div class="node__accordion-body">{{ (string) ($item['content'] ?? '') }}</div>
-                            </details>
-                        @endif
-                    @endforeach
+                        @endforeach
+                    @endif
                 </div>
             @endif
         @elseif ($type === 'divider')
             @php
                 $orientation = strtolower((string) ($props['orientation'] ?? 'horizontal'));
+                $dividerLabel = ! empty($props['label']) && is_string($props['label']) ? $props['label'] : '';
             @endphp
             @if ($orientation === 'vertical')
                 <div class="node__divider node__divider--vertical" role="separator" aria-orientation="vertical"></div>
+            @elseif ($dividerLabel !== '')
+                <div class="node__divider node__divider--labelled" role="separator" aria-orientation="horizontal">
+                    <span>{{ $dividerLabel }}</span>
+                </div>
             @else
                 <hr class="node__divider">
             @endif
@@ -515,11 +614,14 @@
                     'mail' => '✉', 'phone' => '☎', 'print' => '⎙', 'qr' => '▦',
                 ];
                 $glyph = $glyphs[$iconName] ?? '•';
-                $iconSize = (int) ($props['size'] ?? 24);
+                $iconSize = max(12, min(72, (int) ($props['size'] ?? 24)));
                 $iconSizeClass = $iconSize <= 24 ? ' node__icon--small' : ($iconSize >= 48 ? ' node__icon--large' : '');
+                $iconColor = \App\Support\StyleCompiler::color((string) ($props['color'] ?? ''));
+                $iconStyle = $iconColor !== null ? 'color:'.$iconColor.';font-size:'.$iconSize.'px' : 'font-size:'.$iconSize.'px';
+                $iconLabel = ! empty($props['label']) && is_string($props['label']) ? $props['label'] : ((string) ($props['name'] ?? 'Иконка'));
             @endphp
-            <span class="node__icon{{ $iconSizeClass }}" aria-hidden="true">{{ $glyph }}</span>
-            <span class="sr-only">{{ (string) ($props['name'] ?? 'Иконка') }}</span>
+            <span class="node__icon{{ $iconSizeClass }}" style="{{ $iconStyle }}" aria-hidden="true">{{ $glyph }}</span>
+            <span class="sr-only">{{ $iconLabel }}</span>
         @elseif ($type === 'spacer')
             @php
                 $spacerHeight = max(4, min(400, (int) ($props['height'] ?? 32)));
@@ -529,11 +631,14 @@
             @php
                 $mapSrc = $cleanUrl($props['src'] ?? null);
                 $mapAddress = ! empty($props['address']) && is_string($props['address']) ? $props['address'] : '';
+                $mapTitle = ! empty($props['title']) && is_string($props['title'])
+                    ? $props['title']
+                    : ($mapAddress !== '' ? 'Карта: '.$mapAddress : 'Карта проезда');
             @endphp
             @if ($mapSrc !== null)
                 <div class="node__map">
                     <iframe src="{{ $mapSrc }}"
-                            title="{{ $mapAddress !== '' ? 'Карта: '.$mapAddress : 'Карта проезда' }}"
+                            title="{{ $mapTitle }}"
                             loading="lazy"
                             referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     @if ($mapAddress !== '')
@@ -545,16 +650,43 @@
             @endif
         @elseif ($type === 'embed')
             @php
-                $embedSrc = $cleanUrl($props['src'] ?? null);
+                $embedSrc = null;
+                foreach (['embedUrl', 'src'] as $embedKey) {
+                    $candidate = is_string($props[$embedKey] ?? null) ? $props[$embedKey] : null;
+                    if ($candidate === null) {
+                        continue;
+                    }
+
+                    $converted = \App\Support\SafeUrl::embedUrl($candidate);
+                    if ($converted !== null) {
+                        $embedSrc = $converted;
+                        break;
+                    }
+
+                    $safeCandidate = $cleanUrl($candidate);
+                    if ($safeCandidate !== null
+                        && \App\Support\SafeUrl::isEmbedHost($safeCandidate)
+                        && preg_match('~/(embed|video_ext)(/|\?)~i', (string) (parse_url($safeCandidate, PHP_URL_PATH) ?? '')) === 1) {
+                        $embedSrc = $safeCandidate;
+                        break;
+                    }
+                }
+
                 if ($embedSrc !== null && ! \App\Support\SafeUrl::isEmbedHost($embedSrc)) {
                     $embedSrc = null;
                 }
+
                 $embedTitle = ! empty($props['title']) && is_string($props['title']) ? $props['title'] : 'Встроенный материал';
+                $aspect = trim(is_string($props['aspect'] ?? null) ? $props['aspect'] : '');
+                $embedStyle = preg_match('/^\d{1,2}\s*\/\s*\d{1,2}$/', $aspect) === 1
+                    ? 'aspect-ratio:'.str_replace(' ', '', $aspect)
+                    : '';
             @endphp
             @if ($embedSrc !== null)
                 <div class="node__embed">
                     <iframe src="{{ $embedSrc }}"
                             title="{{ $embedTitle }}"
+                            @if ($embedStyle !== '') style="{{ $embedStyle }}" @endif
                             loading="lazy"
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                             allowfullscreen

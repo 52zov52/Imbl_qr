@@ -1,0 +1,11 @@
+<svg width="640" height="420" viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="640" height="420" rx="16" fill="#E7EEF7"/>
+  <rect x="88" y="84" width="464" height="268" rx="10" fill="#FFFFFF"/>
+  <rect x="120" y="292" width="400" height="20" rx="10" fill="#3D5074"/>
+  <circle cx="222" cy="196" r="56" fill="#0A4093"/>
+  <circle cx="360" cy="180" r="48" fill="#F24944"/>
+  <circle cx="452" cy="214" r="40" fill="#3D5074"/>
+  <path d="M152 252L222 252L260 220L330 252L420 220" stroke="#0A4093" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="120" y="128" width="180" height="12" rx="6" fill="#3D5074" opacity="0.6"/>
+  <text x="320" y="396" fill="#0A4093" font-family="Arial, sans-serif" font-size="20" text-anchor="middle">Проектная мастерская</text>
+</svg>

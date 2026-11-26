@@ -99,6 +99,29 @@ export interface MediaAsset {
     width: number | null;
     height: number | null;
     sizeBytes: number | null;
+    mimeType?: string | null;
+    posterUrl?: string | null;
+    srcset?: string;
+    variants?: Record<string, string>;
+}
+
+export interface MediaPagination {
+    currentPage: number;
+    lastPage: number;
+    total: number;
+}
+
+/** A single media choice, expanded into every prop the renderer understands. */
+export interface MediaSelection {
+    url: string;
+    name?: string;
+    kind?: string;
+    poster?: string | null;
+    width?: number | null;
+    height?: number | null;
+    variants?: Record<string, string>;
+    srcset?: string;
+    mimeType?: string | null;
 }
 
 export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -115,6 +138,8 @@ export interface MountConfig {
     previewUrl: string;
     csrf: string;
     autosaveSeconds: number;
+    versionNumber: number | null;
+    publishedAt: string | null;
     document: PageDocument;
 }
 
@@ -127,43 +152,67 @@ export const BLOCK_GROUPS: Array<{ label: string; types: NodeType[] }> = [
     { label: 'Advanced', types: ['map', 'embed'] },
 ];
 
-const NAMED_COLORS = ['white', 'black', 'transparent', 'currentcolor', 'inherit'];
+export const MAX_NODES = 500;
+export const MAX_LIST_ITEMS = 100;
+/** Mirrors App\Support\PageDocument::MAX_VARIANTS. */
+export const MAX_VARIANTS = 20;
+/** Mirrors App\Support\PageDocument::MAX_DEPTH (root is depth 0). */
+export const MAX_DEPTH = 12;
 
-/** Accepts only http(s), protocol-relative and relative URLs. */
+/** Mirrors App\Support\SafeUrl::sanitize(). */
 export function safeUrl(value: unknown): string | null {
     if (typeof value !== 'string') {
         return null;
     }
 
     const candidate = value.trim();
-    if (candidate === '' || /[\u0000-\u001f\\]/.test(candidate)) {
-        return null;
-    }
-
-    if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
-        try {
-            const parsed = new URL(candidate);
-            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                return candidate;
-            }
-        } catch {
-            return null;
-        }
-
+    if (candidate === '' || candidate.length > 2048 || /[\u0000-\u001f\\]/.test(candidate)) {
         return null;
     }
 
     if (candidate.startsWith('//')) {
-        try {
-            new URL(`https:${candidate}`);
-
-            return candidate;
-        } catch {
-            return null;
-        }
+        return null;
     }
 
-    return /^(\/|\.\/|\.\.\/|[^/?#]+(?:[/?#]|$))/.test(candidate) ? candidate : null;
+    if (candidate.startsWith('/') && !candidate.startsWith('/\\')) {
+        return candidate;
+    }
+
+    const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(candidate);
+    if (schemeMatch === null) {
+        return null;
+    }
+
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme === 'mailto' || scheme === 'tel') {
+        return candidate.replace(/[^\w+@.\-?=&#()\s:]/gu, '');
+    }
+
+    if (scheme !== 'http' && scheme !== 'https') {
+        return null;
+    }
+
+    let parsed: URL;
+    try {
+        parsed = new URL(candidate);
+    } catch {
+        return null;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (host === '' || /\s/.test(host) || isIpAddress(host) || host.endsWith('.local') || host.endsWith('.internal')) {
+        return null;
+    }
+
+    return candidate;
+}
+
+function isIpAddress(host: string): boolean {
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+        return host.split('.').every((part) => Number(part) <= 255);
+    }
+
+    return host.includes(':');
 }
 
 /** Backend-normalized colors are trusted here as far as a strict pattern allows. */
@@ -179,7 +228,7 @@ export function safeColor(value: unknown, fallback: string = 'transparent'): str
     if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/.test(candidate)) {
         return candidate;
     }
-    if (NAMED_COLORS.includes(candidate.toLowerCase())) {
+    if (['white', 'black', 'transparent', 'currentcolor', 'inherit'].includes(candidate.toLowerCase())) {
         return candidate.toLowerCase();
     }
 
@@ -226,32 +275,32 @@ export function numberValue(value: unknown, fallback: number): number {
 
 const NODE_DEFAULTS: Partial<Record<NodeType, { name: string; props?: Record<string, unknown>; styles?: Record<string, StyleValue> }>> = {
     root: { name: 'Страница' },
-    section: { name: 'Секция', styles: { display: 'flex', flexDirection: 'column', gap: 16, padding: 48 } },
+    section: { name: 'Секция', props: { title: 'Новая секция' }, styles: { display: 'flex', flexDirection: 'column', gap: 16, padding: 48 } },
     column: { name: 'Колонка', styles: { display: 'flex', flexDirection: 'column', gap: 12, flexGrow: 1 } },
     group: { name: 'Группа', styles: { display: 'flex', flexDirection: 'column', gap: 8 } },
-    heading: { name: 'Заголовок', props: { content: 'Заголовок' }, styles: { fontSize: 32, fontWeight: '700', color: '#102A43' } },
+    heading: { name: 'Заголовок', props: { content: 'Заголовок', level: 2 }, styles: { fontSize: 32, fontWeight: '700', color: '#102A43' } },
     text: { name: 'Текст', props: { content: 'Текстовый блок' }, styles: { fontSize: 16, lineHeight: 1.6 } },
-    quote: { name: 'Цитата', props: { content: 'Цитата' }, styles: { fontSize: 18, fontStyle: 'italic', padding: 16 } },
-    list: { name: 'Список', props: { items: [{ text: 'Первый пункт' }, { text: 'Второй пункт' }] } },
+    quote: { name: 'Цитата', props: { content: 'Цитата', cite: '' }, styles: { fontSize: 18, fontStyle: 'italic', padding: 16 } },
+    list: { name: 'Список', props: { items: [{ text: 'Первый пункт' }, { text: 'Второй пункт' }], ordered: false } },
     callout: {
         name: 'Выноска',
-        props: { content: 'Важная информация' },
+        props: { title: 'Важно', content: 'Важная информация', tone: 'info' },
         styles: { padding: 16, borderRadius: 8, backgroundColor: '#F2F7FF', borderWidth: 1, borderColor: '#0A4093' },
     },
-    image: { name: 'Изображение', props: { src: '', alt: '', caption: '', variants: {} }, styles: { objectFit: 'cover' } },
-    gallery: { name: 'Галерея', props: { items: [{ src: '', alt: '', caption: '' }] }, styles: { display: 'grid', gridColumns: 2, gap: 12 } },
-    slider: { name: 'Слайдер', props: { slides: [{ src: '', alt: '', caption: '' }] } },
-    video: { name: 'Видео', props: { src: '', poster: '', caption: '', provider: '', embedUrl: '' } },
-    audio: { name: 'Аудио', props: { src: '' } },
-    document: { name: 'Документ', props: { src: '', label: 'Скачать документ' } },
-    button: { name: 'Кнопка', props: { label: 'Подробнее', href: '', variant: 'primary', targetBlank: false } },
-    card: { name: 'Карточка', props: { title: 'Карточка', content: 'Краткое описание', icon: '' }, styles: { padding: 20, borderRadius: 10, boxShadow: true } },
-    accordion: { name: 'Аккордеон', props: { items: [{ title: 'Вопрос', content: 'Ответ' }] } },
-    divider: { name: 'Разделитель', props: { orientation: 'horizontal' }, styles: { borderWidth: 1, borderColor: '#D8E2F0', margin: 16 } },
-    icon: { name: 'Иконка', props: { name: 'star', size: 24, color: '#0A4093' } },
+    image: { name: 'Изображение', props: { src: '', alt: '', caption: '', fit: 'cover', radius: 0, loading: 'lazy', variants: {}, imageVariants: {} }, styles: { objectFit: 'cover' } },
+    gallery: { name: 'Галерея', props: { items: [{ src: '', alt: '', caption: '' }], columns: 2, caption: '' }, styles: { display: 'grid', gridColumns: 2, gap: 12 } },
+    slider: { name: 'Слайдер', props: { slides: [{ src: '', alt: '', caption: '' }], caption: '' } },
+    video: { name: 'Видео', props: { src: '', poster: '', caption: '', provider: 'local', title: 'Видео', mimeType: '', variants: {} } },
+    audio: { name: 'Аудио', props: { src: '', caption: '', controls: true } },
+    document: { name: 'Документ', props: { src: '', label: 'Скачать документ', files: [], caption: '' } },
+    button: { name: 'Кнопка', props: { label: 'Подробнее', href: '', variant: 'primary', targetBlank: false, icon: '' } },
+    card: { name: 'Карточка', props: { title: 'Карточка', subtitle: '', content: 'Краткое описание', href: '', icon: '' }, styles: { padding: 20, borderRadius: 10, boxShadow: true } },
+    accordion: { name: 'Аккордеон', props: { items: [{ title: 'Вопрос', content: 'Ответ' }], title: '' } },
+    divider: { name: 'Разделитель', props: { orientation: 'horizontal', label: '' }, styles: { borderWidth: 1, borderColor: '#D8E2F0', margin: 16 } },
+    icon: { name: 'Иконка', props: { name: 'star', size: 24, color: '#0A4093', label: 'Иконка' } },
     spacer: { name: 'Отступ', props: { height: 32 }, styles: { height: 32 } },
-    map: { name: 'Карта', props: { address: '', src: '' } },
-    embed: { name: 'Встраиваемый контент', props: { src: '', title: 'Встроенный контент' } },
+    map: { name: 'Карта', props: { address: '', src: '', title: 'Карта проезда' } },
+    embed: { name: 'Встраиваемый контент', props: { src: '', title: 'Встроенный контент', aspect: '16 / 9' } },
 };
 
 export function createNode(type: NodeType): PageNode {
@@ -281,7 +330,7 @@ export function createEmptyDocument(): PageDocument {
         title: 'Новая страница',
         background: {
             type: 'color',
-            color: '#F2F7FF',
+            color: '#F7F9FC',
             gradientFrom: '#0A4093',
             gradientTo: '#F24944',
             angle: 135,

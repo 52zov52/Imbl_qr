@@ -1069,6 +1069,36 @@ a:hover {
     font-weight: 700;
 }
 
+.node__callout--success {
+    border-color: #bfe3cd;
+    border-left-color: #2f8f5b;
+    background: #effaf3;
+}
+
+.node__callout--success .node__callout-title {
+    color: #14512f;
+}
+
+.node__callout--warning {
+    border-color: #f0d9a8;
+    border-left-color: #d98b0a;
+    background: #fff8e8;
+}
+
+.node__callout--warning .node__callout-title {
+    color: #6a4203;
+}
+
+.node__callout--info {
+    border-color: #bcd4f6;
+    border-left-color: var(--u-primary);
+    background: var(--u-pale);
+}
+
+.node__callout--info .node__callout-title {
+    color: var(--u-primary);
+}
+
 .node__image,
 .node__gallery-item {
     display: grid;
@@ -1223,6 +1253,31 @@ a:hover {
     min-height: 40px;
 }
 
+.node__divider--labelled {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: auto;
+    margin-block: 1rem;
+    background: transparent;
+}
+
+.node__divider--labelled::before,
+.node__divider--labelled::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--u-line);
+}
+
+.node__divider--labelled span {
+    color: var(--u-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
 .node__icon {
     display: inline-grid;
     width: 40px;
@@ -1352,6 +1407,46 @@ a:hover {
     .node--canvas {
         left: 0 !important;
         top: 0 !important;
+    }
+}
+
+/* Mobile overrides are emitted as variables/classes and only apply below 640px. */
+
+@media (max-width: 639px) {
+    .node--mobile-font-size {
+        font-size: var(--node-mobile-font-size) !important;
+    }
+
+    .node--mobile-text-align {
+        text-align: var(--node-mobile-text-align) !important;
+    }
+
+    .node--mobile-padding {
+        padding: var(--node-mobile-padding) !important;
+    }
+
+    .node--mobile-width {
+        width: var(--node-mobile-width) !important;
+    }
+
+    .node--mobile-height {
+        height: var(--node-mobile-height) !important;
+    }
+
+    .node--canvas.node--mobile-x {
+        left: var(--node-mobile-x) !important;
+    }
+
+    .node--canvas.node--mobile-y {
+        top: var(--node-mobile-y) !important;
+    }
+
+    .node--canvas.node--mobile-w {
+        width: var(--node-mobile-w) !important;
+    }
+
+    .node--canvas.node--mobile-h {
+        height: var(--node-mobile-h) !important;
     }
 }
 
