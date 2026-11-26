@@ -428,4 +428,21 @@ b4cfeb4b0d3422f041c2f5a192d644fe819f388f  refs/heads/main
 
 `git status --short` после пуша — пусто (working tree clean). Локальный dev-сервер и браузерные вкладки, использованные для smoke-проверок, закрыты.
 
-Для текущего пакета правок коммит и пуш выполняются **только после** фиксации доказательств в §5.2.3 и §6.8; локальная БД не сбрасывалась.
+Для текущего пакета правок коммит и пуш выполнены **только после** фиксации доказательств в §5.2.3 и §6.8; локальная БД не сбрасывалась.
+
+```
+git log -1 --format='%H %s'
+1ff8c14a67fc6a15af81808cbac2ce5724e0bddc Complete editor audit, fix block parity and add page design templates
+
+git -c http.sslBackend=openssl push origin main
+To https://github.com/52zov52/Imbl_qr.git
+ * [new branch]      main -> main
+
+git -c http.sslBackend=openssl ls-remote origin refs/heads/main
+1ff8c14a67fc6a15af81808cbac2ce5724e0bddc	refs/heads/main
+
+git status --short
+(no output)
+```
+
+Первый пуш через системный `schannel` завершился ошибкой `failed to receive handshake`; повтор с `http.sslBackend=openssl` прошёл успешно.
