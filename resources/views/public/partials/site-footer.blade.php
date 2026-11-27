@@ -30,6 +30,6 @@
     </div>
     <div class="site-shell site-footer__bottom">
         <span>© {{ date('Y') }} Southern University (IMBL)</span>
-        <span>QR-space — цифровые страницы и QR-коды</span>
+        <span>QR-space - цифровые страницы и QR-коды</span>
     </div>
 </footer>

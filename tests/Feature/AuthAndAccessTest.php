@@ -20,6 +20,17 @@ class AuthAndAccessTest extends TestCase
         $response->assertRedirect(route('admin.login'));
     }
 
+    public function test_authenticated_user_is_redirected_from_login_to_dashboard(): void
+    {
+        $user = User::factory()->create([
+            'must_change_password' => false,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('admin.login'));
+
+        $response->assertRedirect(route('admin.dashboard'));
+    }
+
     public function test_login_rejects_unknown_account_without_authenticating(): void
     {
         $response = $this->post(route('admin.login.submit'), [
@@ -55,6 +66,40 @@ class AuthAndAccessTest extends TestCase
         $response = $this->actingAs($user)->get(route('admin.dashboard'));
 
         $response->assertRedirect(route('admin.password.edit'));
+    }
+
+    public function test_forced_password_change_returns_409_json_for_api_request(): void
+    {
+        $user = User::factory()->mustChangePassword()->create();
+
+        $response = $this->actingAs($user)->getJson(route('api.v1.admin.media.index'));
+
+        $response->assertStatus(409)
+            ->assertExactJson([
+                'error' => [
+                    'code' => 'PASSWORD_CHANGE_REQUIRED',
+                    'message' => 'Необходимо сменить пароль.',
+                ],
+            ]);
+    }
+
+    #[DataProvider('adminRoles')]
+    public function test_dashboard_is_available_to_admin_roles(UserRole $role): void
+    {
+        $user = User::factory()->create(['role' => $role]);
+
+        $response = $this->actingAs($user)->get(route('admin.dashboard'));
+
+        $response->assertOk();
+    }
+
+    /** @return array<string, array{0: UserRole}> */
+    public static function adminRoles(): array
+    {
+        return [
+            'admin' => [UserRole::Admin],
+            'super_admin' => [UserRole::SuperAdmin],
+        ];
     }
 
     public function test_user_can_replace_a_forced_temporary_password(): void

@@ -19,6 +19,55 @@ final class PublicPageTest extends TestCase
         $this->get(route('catalog'))->assertOk();
     }
 
+    public function test_home_offers_admin_login_without_technical_qr_explainer(): void
+    {
+        $response = $this->get(route('home'));
+
+        $response->assertOk();
+        $response->assertSee(route('admin.login'), false);
+        $response->assertSee('Вход для администрации');
+        $response->assertDontSee('Постоянный QR-код страницы');
+        $response->assertDontSee('/q/{token}');
+        $response->assertDontSee('→ /p/{public_id}');
+        $response->assertDontSee('hero__qr', false);
+    }
+
+    public function test_home_uses_official_university_logo(): void
+    {
+        $logoPath = 'images/branding/university-logo.svg';
+
+        $this->assertFileExists(public_path($logoPath));
+
+        $response = $this->get(route('home'));
+
+        $response->assertOk();
+        $response->assertSee(asset($logoPath), false);
+        $response->assertDontSee('>ЮУ<', false);
+    }
+
+    public function test_home_shows_only_the_sambek_highlands_tag(): void
+    {
+        $category = Category::factory()->create(['name' => 'Устаревшая категория']);
+        $page = Page::factory()->published()->create(['title' => 'Страница с категорией']);
+        $page->categories()->attach($category);
+
+        $response = $this->get(route('home'));
+
+        $response->assertOk();
+        $response->assertSee('Самбекские высоты');
+        $response->assertDontSee('Устаревшая категория');
+        $response->assertDontSee('class="chip"', false);
+        $response->assertDontSee('class="tag">', false);
+    }
+
+    public function test_home_contains_no_em_dashes(): void
+    {
+        $response = $this->get(route('home'));
+
+        $response->assertOk();
+        $response->assertDontSee('—', false);
+    }
+
     public function test_catalog_excludes_drafts_and_demo_pages(): void
     {
         $category = Category::factory()->create(['name' => 'Кафедра тестирования']);
@@ -56,6 +105,53 @@ final class PublicPageTest extends TestCase
         $page = Page::factory()->create(['status' => PageStatus::Draft]);
 
         $this->get(route('public.page', $page->public_id))->assertNotFound();
+    }
+
+    public function test_published_page_without_a_snapshot_returns_404_instead_of_rendering_draft(): void
+    {
+        $draft = PageDocument::empty('sections', 'Черновик без публикации');
+        $draft['nodes'][0]['children'][] = [
+            'type' => 'text',
+            'props' => ['content' => 'Секретный черновик'],
+        ];
+        $page = Page::factory()->create([
+            'title' => 'Опубликованная страница без снимка',
+            'status' => PageStatus::Published,
+            'published_document' => null,
+            'draft_document' => $draft,
+            'published_at' => now(),
+        ]);
+
+        $response = $this->get(route('public.page', $page->public_id));
+
+        $response->assertNotFound();
+        $response->assertDontSee('Секретный черновик');
+        $this->assertSame(0, (int) $page->fresh()->views_count);
+    }
+
+    public function test_catalog_shows_an_escaped_flashed_warning(): void
+    {
+        $warning = 'Страница временно недоступна. QR-код остаётся прежним. <script>alert(1)</script>';
+
+        $response = $this->withSession(['warning' => $warning])->get(route('catalog'));
+
+        $response->assertOk();
+        $response->assertSee('Страница временно недоступна. QR-код остаётся прежним.');
+        $response->assertSee('role="alert"', false);
+        $response->assertDontSee('<script>alert(1)</script>', false);
+    }
+
+    public function test_page_shows_an_escaped_flashed_status(): void
+    {
+        $page = Page::factory()->published()->create();
+        $status = 'Флеш-сообщение для проверки <b>не HTML</b>';
+
+        $response = $this->withSession(['status' => $status])->get(route('public.page', $page->public_id));
+
+        $response->assertOk();
+        $response->assertSee('Флеш-сообщение для проверки');
+        $response->assertSee('public-flash--status', false);
+        $response->assertDontSee('<b>не HTML</b>', false);
     }
 
     public function test_page_does_not_render_raw_script_from_rich_text(): void

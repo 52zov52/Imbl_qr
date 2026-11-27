@@ -43,6 +43,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0A4093">
+    <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
     <meta name="robots" content="{{ $noindex ? 'noindex,nofollow' : 'index,follow' }}">
@@ -71,6 +72,7 @@
     @endif
 
     @include('public.partials.site-header')
+    @include('public.partials.flash')
 
     <main id="main-content">
         <section class="page-hero" aria-labelledby="page-title">

@@ -45,7 +45,9 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('uploads', function (Request $request): Limit {
-            return Limit::perMinute(30)->by('uploads:'.($request->user()?->id ?? $request->ip()));
+            return Limit::perMinute(30)->by(
+                'uploads:'.($request->user()?->id ?? hash('sha256', (string) $request->ip())),
+            );
         });
     }
 }

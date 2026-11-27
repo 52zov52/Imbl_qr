@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0A4093">
+    <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <meta name="robots" content="noindex,nofollow">
     <title>@yield('title', 'Вход в админку') — QR-space</title>
     @fonts
@@ -13,6 +14,8 @@
     <a class="skip-link" href="#main-content">Перейти к содержимому</a>
 
     <main id="main-content" class="guest-card">
+        <img class="guest-card__logo" src="{{ asset('images/branding/university-logo.svg') }}"
+             alt="Южный университет (ИУБиП)" width="64" height="40">
         <p class="guest-card__brand">QR-space · служебный раздел</p>
         <h1>@yield('title', 'Вход в админку')</h1>
         @yield('content')

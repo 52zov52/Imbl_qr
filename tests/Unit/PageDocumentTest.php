@@ -29,6 +29,34 @@ final class PageDocumentTest extends TestCase
         $this->assertStringNotContainsString('<img', $cleaned);
     }
 
+    public function test_normalize_keeps_html_and_plain_text_mutually_exclusive(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'text',
+                'props' => ['html' => '<p>Расширенный текст</p>', 'content' => 'Обычный текст'],
+            ]],
+        ]);
+
+        $props = $document['nodes'][0]['children'][0]['props'];
+        $this->assertArrayNotHasKey('content', $props);
+        $this->assertStringContainsString('Расширенный текст', $props['html']);
+    }
+
+    public function test_normalize_keeps_plain_text_when_html_has_no_visible_content(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'text',
+                'props' => ['html' => '<p><br></p>', 'content' => 'Обычный текст'],
+            ]],
+        ]);
+
+        $props = $document['nodes'][0]['children'][0]['props'];
+        $this->assertArrayNotHasKey('html', $props);
+        $this->assertSame('Обычный текст', $props['content']);
+    }
+
     public function test_normalize_drops_unsafe_urls_and_styles_but_keeps_safe_values(): void
     {
         $document = PageDocument::normalize([
@@ -145,6 +173,48 @@ final class PageDocumentTest extends TestCase
         ]);
 
         $this->assertSame('/storage/media/video/lecture.mp4', $document['nodes'][0]['children'][0]['props']['src']);
+    }
+
+    public function test_normalize_keeps_only_safe_video_aspect_ratios(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'video',
+                'props' => [
+                    'src' => '/storage/media/video/lecture.mp4',
+                    'aspect' => '4 / 3',
+                ],
+            ], [
+                'type' => 'video',
+                'props' => [
+                    'src' => '/storage/media/video/lecture.mp4',
+                    'aspect' => 'javascript:alert(1)',
+                ],
+            ]],
+        ]);
+
+        $children = $document['nodes'][0]['children'];
+
+        $this->assertSame('4 / 3', $children[0]['props']['aspect']);
+        $this->assertNull($children[1]['props']['aspect']);
+    }
+
+    public function test_normalize_clamps_media_scale_and_drops_invalid_values(): void
+    {
+        $document = PageDocument::normalize([
+            'nodes' => [[
+                'type' => 'image',
+                'props' => ['src' => '/storage/campus.png', 'scale' => 140],
+            ], [
+                'type' => 'video',
+                'props' => ['src' => '/storage/video/lecture.mp4', 'scale' => 'javascript:alert(1)'],
+            ]],
+        ]);
+
+        $children = $document['nodes'][0]['children'];
+
+        $this->assertSame(100, $children[0]['props']['scale']);
+        $this->assertNull($children[1]['props']['scale']);
     }
 
     public function test_rich_text_sanitizer_adds_safe_link_attributes(): void

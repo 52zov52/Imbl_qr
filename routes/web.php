@@ -66,9 +66,11 @@ Route::middleware(['auth', 'admin', 'password.changed'])
         Route::delete('/pages/{page}', [PageController::class, 'destroy'])->name('pages.destroy');
         Route::post('/pages/trashed/{page}/restore', [PageController::class, 'restoreDeleted'])->name('pages.restore');
 
-        Route::get('/pages/{page}/qr/{format?}', [QrController::class, 'image'])->name('pages.qr.image');
         Route::get('/pages/{page}/qr', [QrController::class, 'show'])->name('pages.qr');
         Route::put('/pages/{page}/qr', [QrController::class, 'update'])->name('pages.qr.update');
+        Route::get('/pages/{page}/qr/{format}', [QrController::class, 'image'])
+            ->where('format', 'png|svg|pdf')
+            ->name('pages.qr.image');
 
         Route::get('/media', [MediaController::class, 'index'])->name('media.index');
         Route::post('/media', [MediaController::class, 'store'])->name('media.store')->middleware('throttle:uploads');

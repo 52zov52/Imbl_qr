@@ -7,6 +7,7 @@ use App\Http\Requests\StoreUserRequest;
 use App\Models\User;
 use App\Services\AuditService;
 use App\UserRole;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -14,6 +15,8 @@ use Illuminate\View\View;
 
 final class UserController extends Controller
 {
+    use AuthorizesRequests;
+
     public function __construct(private AuditService $audit) {}
 
     public function index(): View

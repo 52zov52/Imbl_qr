@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { Device, PageNode } from '../types';
 import { numberValue, plainText, safeColor, safeUrl } from '../types';
 import { Icon } from './Toolbar';
+
+/** Shared across one rendered document so preview loading matches the public renderer. */
+export interface PreviewRenderState {
+    imageCount: number;
+}
 
 export interface NodePreviewProps {
     node: PageNode;
@@ -9,16 +14,43 @@ export interface NodePreviewProps {
     canEdit?: boolean;
     onEditText?(id: string, key: string, value: string): void;
     compact?: boolean;
+    renderState?: PreviewRenderState;
 }
 
-const COLOR_KEYS = new Set(['color', 'backgroundColor', 'borderColor']);
+const COLOR_KEYS = new Set(['color', 'backgroundColor', 'borderColor', 'boxShadowColor']);
 const NUMBER_KEYS = new Set([
     'fontSize', 'lineHeight', 'letterSpacing', 'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
     'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'gap', 'rowGap', 'columnGap',
-    'borderRadius', 'borderWidth', 'opacity', 'minHeight', 'maxWidth', 'flexGrow', 'flexShrink', 'gridColumns',
+    'borderRadius', 'borderWidth', 'opacity', 'minHeight', 'maxWidth', 'width', 'height', 'top', 'right', 'bottom', 'left',
+    'flex', 'flexGrow', 'flexShrink',
 ]);
 const TEXT_KEYS = new Set(['textAlign', 'fontWeight', 'fontStyle', 'textDecoration', 'display', 'flexDirection', 'flexWrap', 'alignItems', 'justifyContent', 'overflow', 'position', 'objectFit', 'backgroundSize', 'backgroundRepeat', 'backgroundPosition', 'borderStyle']);
 const FONT_KEYS = new Set(['fontFamily']);
+
+/** Mirrors App\Support\RichTextSanitizer::ALLOWED_TAGS. */
+const RICH_TEXT_TAGS = new Set([
+    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'mark',
+    'ul', 'ol', 'li', 'blockquote', 'h2', 'h3', 'h4', 'a', 'span', 'code',
+]);
+const MAX_RICH_TEXT_LENGTH = 20000;
+
+/** Values that force an embed in both renderers even when src points at a local file. */
+const EMBED_PROVIDERS = new Set(['youtube', 'youtube-nocookie', 'youtu.be', 'vimeo', 'rutube', 'vk', 'embed']);
+
+/** Responsive geometry keys use short names in the document and CSS names in both renderers. */
+const RESPONSIVE_STYLE_KEYS: Record<string, string> = { x: 'left', y: 'top', w: 'width', h: 'height' };
+
+function mediaScaleStyle(props: Record<string, unknown>): CSSProperties {
+    const raw = numberValue(props.scale, Number.NaN);
+
+    return Number.isFinite(raw) ? { width: `${Math.max(10, Math.min(100, raw))}%` } : {};
+}
+
+function mediaAspect(props: Record<string, unknown>): string | undefined {
+    const candidate = plainText(props.aspect).trim();
+
+    return /^\d{1,2}\s*\/\s*\d{1,2}$/.test(candidate) ? candidate.replace(/\s+/g, '') : undefined;
+}
 
 const EMBED_HOSTS = [
     'www.youtube.com', 'youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com',
@@ -107,14 +139,86 @@ function embedPreviewUrl(value: unknown): string | null {
     }
 }
 
+/**
+ * Client-side mirror of RichTextSanitizer so the canvas never shows markup the
+ * public renderer would remove (and never executes markup the editor cannot store).
+ */
+function sanitizeRichText(html: string): string {
+    if (html.trim() === '') {
+        return '';
+    }
+    const parsed = new DOMParser().parseFromString(
+        `<div id="rt-root">${html.slice(0, MAX_RICH_TEXT_LENGTH)}</div>`,
+        'text/html',
+    );
+    const root = parsed.body.firstElementChild;
+    if (!root || root.id !== 'rt-root') {
+        return '';
+    }
+
+    const cleanNode = (node: Node, depth: number): void => {
+        if (depth > 20) {
+            node.parentNode?.removeChild(node);
+            return;
+        }
+        for (const child of Array.from(node.childNodes)) {
+            if (child.nodeType === Node.COMMENT_NODE) {
+                child.parentNode?.removeChild(child);
+                continue;
+            }
+            if (child.nodeType === Node.TEXT_NODE) {
+                if ((child.textContent ?? '').length > 5000) {
+                    child.textContent = child.textContent?.slice(0, 5000) ?? '';
+                }
+                continue;
+            }
+            if (child.nodeType !== Node.ELEMENT_NODE) {
+                child.parentNode?.removeChild(child);
+                continue;
+            }
+            const element = child as Element;
+            if (! RICH_TEXT_TAGS.has(element.tagName.toLowerCase())) {
+                while (element.firstChild) {
+                    element.parentNode?.insertBefore(element.firstChild, element);
+                }
+                element.parentNode?.removeChild(element);
+                continue;
+            }
+            const href = element.tagName.toLowerCase() === 'a' ? safeUrl(element.getAttribute('href')) : null;
+            for (const attribute of Array.from(element.attributes)) {
+                element.removeAttributeNode(attribute);
+            }
+            if (href !== null) {
+                element.setAttribute('href', href);
+                if (href.toLowerCase().startsWith('http')) {
+                    element.setAttribute('target', '_blank');
+                    element.setAttribute('rel', 'noopener noreferrer');
+                }
+            }
+            cleanNode(element, depth + 1);
+        }
+    };
+    cleanNode(root, 0);
+
+    return root.innerHTML.slice(0, MAX_RICH_TEXT_LENGTH);
+}
+
 function previewStyle(node: PageNode, device: Device): CSSProperties {
     const style: CSSProperties = {};
     const values: Record<string, unknown> = { ...node.styles, ...(node.responsive[device] ?? {}) };
-    for (const [key, value] of Object.entries(values)) {
+    for (const [rawKey, value] of Object.entries(values)) {
         if (typeof value === 'boolean' || value === undefined) {
             continue;
         }
-        if (COLOR_KEYS.has(key)) {
+        const key = RESPONSIVE_STYLE_KEYS[rawKey] ?? rawKey;
+        if (key === 'gridColumns' && (typeof value === 'number' || typeof value === 'string')) {
+            const columns = Math.max(1, Math.min(6, numberValue(value, 1)));
+            (style as Record<string, unknown>).display = 'grid';
+            (style as Record<string, unknown>).gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+        } else if (key === 'blur' && (typeof value === 'number' || typeof value === 'string')) {
+            const blur = Math.max(0, Math.min(40, numberValue(value, 0)));
+            (style as Record<string, unknown>).backdropFilter = `blur(${blur}px)`;
+        } else if (COLOR_KEYS.has(key)) {
             (style as Record<string, unknown>)[key] = safeColor(value, key === 'color' ? '#102A43' : 'transparent');
         } else if (NUMBER_KEYS.has(key) && (typeof value === 'number' || typeof value === 'string')) {
             const numeric = numberValue(value, 0);
@@ -131,20 +235,46 @@ function previewStyle(node: PageNode, device: Device): CSSProperties {
                 style.backgroundPosition = 'center';
             }
         } else if (key === 'boxShadow' && value === true) {
-            style.boxShadow = '0 2px 8px rgba(16, 42, 67, 0.12)';
+            const shadowColor = typeof values.boxShadowColor === 'string'
+                ? safeColor(values.boxShadowColor, 'rgba(16, 42, 67, 0.12)')
+                : 'rgba(16, 42, 67, 0.12)';
+            style.boxShadow = `0 2px 8px ${shadowColor}`;
         }
     }
 
     return style;
 }
 
-function textValue(source: Record<string, unknown>, preferHtml: boolean = true): string {
-    const html = preferHtml && typeof source.html === 'string' ? source.html : null;
-    if (html !== null && plainText(html) !== '') {
-        return plainText(html);
+/** Mirrors PageDocument::normalizeBackground()/public node background CSS. */
+function nodeBackgroundStyle(background: Record<string, unknown>): CSSProperties {
+    const type = typeof background.type === 'string' && ['color', 'gradient', 'image', 'pattern'].includes(background.type)
+        ? background.type
+        : 'color';
+    if (type === 'gradient' || type === 'pattern') {
+        const from = safeColor(background.gradientFrom, '#0A4093');
+        const to = safeColor(background.gradientTo, '#F24944');
+        const angle = Math.max(0, Math.min(360, Math.round(numberValue(background.angle, 135))));
+
+        return { backgroundImage: `linear-gradient(${angle}deg, ${from}, ${to})` };
     }
-    for (const key of ['content', 'text', 'title', 'label', 'caption']) {
-        if (typeof source[key] === 'string' && (source[key] as string).trim() !== '') {
+    if (type === 'color') {
+        return { backgroundColor: safeColor(background.color, '#F7F9FC') };
+    }
+
+    return {};
+}
+
+function htmlBody(source: Record<string, unknown>): string | null {
+    if (typeof source.html !== 'string' || plainText(source.html) === '') {
+        return null;
+    }
+
+    return source.html;
+}
+
+function textValue(source: Record<string, unknown>): string {
+    for (const key of ['html', 'content', 'text']) {
+        if (typeof source[key] === 'string' && plainText(source[key]) !== '') {
             return plainText(source[key]);
         }
     }
@@ -231,7 +361,7 @@ function videoSourceType(mimeType: unknown, url: string): string | undefined {
 const FIT_VALUES = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 
 function fitFor(node: PageNode, item: Record<string, unknown> = {}): string {
-    for (const candidate of [node.styles.objectFit, node.props.fit, item.fit]) {
+    for (const candidate of [node.props.fit, node.styles.objectFit, item.fit]) {
         const fit = typeof candidate === 'string' ? candidate.toLowerCase() : '';
         if (FIT_VALUES.includes(fit)) {
             return fit;
@@ -239,6 +369,23 @@ function fitFor(node: PageNode, item: Record<string, unknown> = {}): string {
     }
 
     return 'cover';
+}
+
+function imageLoading(
+    props: Record<string, unknown>,
+    renderState: PreviewRenderState,
+): { loading: 'eager' | 'lazy'; fetchPriority?: 'high' } {
+    const isFirst = renderState.imageCount === 0;
+    renderState.imageCount += 1;
+    const preference = typeof props.loading === 'string' ? props.loading.trim().toLowerCase() : '';
+    if (preference === 'eager') {
+        return { loading: 'eager', fetchPriority: 'high' };
+    }
+    if (preference === 'lazy') {
+        return { loading: 'lazy' };
+    }
+
+    return isFirst ? { loading: 'eager', fetchPriority: 'high' } : { loading: 'lazy' };
 }
 
 interface EditableTextProps {
@@ -350,6 +497,14 @@ function Placeholder({ node, label }: { node: PageNode; label: string }) {
     );
 }
 
+function RichText({ html, className = '' }: { html: string; className?: string }) {
+    const clean = useMemo(() => sanitizeRichText(html), [html]);
+
+    return clean === '' ? null : (
+        <span className={`ed-pv-rich ${className}`.trim()} dangerouslySetInnerHTML={{ __html: clean }} />
+    );
+}
+
 function PreviewDetails({ summary, initiallyOpen = false, children }: { summary: ReactNode; initiallyOpen?: boolean; children: ReactNode }) {
     const [open, setOpen] = useState(initiallyOpen);
 
@@ -361,13 +516,13 @@ function PreviewDetails({ summary, initiallyOpen = false, children }: { summary:
     );
 }
 
-export function NodePreview({ node, device = 'desktop', canEdit = false, onEditText, compact = false }: NodePreviewProps) {
+export function NodePreview({ node, device = 'desktop', canEdit = false, onEditText, compact = false, renderState }: NodePreviewProps) {
     const props = node.props;
-    const style = previewStyle(node, device);
+    const imageState = renderState ?? { imageCount: 0 };
+    const background = recordValue(props.background);
+    const style = { ...previewStyle(node, device), ...nodeBackgroundStyle(background) };
     const editable = canEdit && !node.locked && typeof onEditText === 'function';
     const edit = (key: string) => (value: string): void => onEditText?.(node.id, key, value);
-    const hasHtml = typeof props.html === 'string' && plainText(props.html) !== '';
-    const background = recordValue(props.background);
     const backgroundUrl = background.type === 'image' ? safeUrl(background.imageUrl) : null;
     const common = `ed-pv ed-pv--${node.type}${compact ? ' is-compact' : ''}`;
 
@@ -378,24 +533,34 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
             const rawLevel = numberValue(props.level, 2);
             const level = rawLevel === 3 ? 3 : rawLevel === 4 ? 4 : 2;
             const Tag = level === 3 ? 'h3' : level === 4 ? 'h4' : 'h2';
+            const rich = htmlBody(props);
             body = (
                 <Tag className={`ed-pv-heading ed-pv-heading--${level}`}>
-                    <EditableText value={textValue(props)} placeholder="Заголовок" canEdit={editable} label="Текст заголовка" onCommit={edit('content')} />
+                    {rich !== null ? <RichText html={rich} /> : (
+                        <EditableText value={textValue(props)} placeholder="Заголовок" canEdit={editable} label="Текст заголовка" onCommit={edit('content')} />
+                    )}
                 </Tag>
             );
             break;
         }
-        case 'text':
+        case 'text': {
+            const rich = htmlBody(props);
             body = (
-                <p className="ed-pv-text">
-                    <EditableText value={textValue(props)} placeholder="Текстовый блок" canEdit={editable} multiline label="Текст" onCommit={edit('content')} />
-                </p>
+                <div className="ed-pv-text">
+                    {rich !== null ? <RichText html={rich} /> : (
+                        <EditableText value={textValue(props)} placeholder="Текстовый блок" canEdit={editable} multiline label="Текст" onCommit={edit('content')} />
+                    )}
+                </div>
             );
             break;
-        case 'quote':
+        }
+        case 'quote': {
+            const rich = htmlBody(props);
             body = (
                 <blockquote className="ed-pv-quote">
-                    <EditableText value={textValue(props)} placeholder="Цитата" canEdit={editable} multiline label="Цитата" onCommit={edit('content')} />
+                    {rich !== null ? <RichText html={rich} /> : (
+                        <EditableText value={textValue(props)} placeholder="Цитата" canEdit={editable} multiline label="Цитата" onCommit={edit('content')} />
+                    )}
                     {typeof props.cite === 'string' && props.cite !== '' ? (
                         <cite className="ed-pv-cite">
                             <EditableText value={plainText(props.cite)} canEdit={editable} label="Автор цитаты" onCommit={edit('cite')} />
@@ -404,29 +569,38 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                 </blockquote>
             );
             break;
+        }
         case 'list': {
             const items = itemArray(props.items);
             const ordered = props.ordered === true;
             const ListTag = ordered ? 'ol' : 'ul';
+            const rich = htmlBody(props);
             const bodyText = textValue(props);
             body = (
                 <div className="ed-pv-list">
-                    {bodyText !== '' ? <p className="ed-pv-text">{bodyText}</p> : null}
+                    {rich !== null ? <div className="ed-pv-text"><RichText html={rich} /></div> : bodyText !== '' ? <div className="ed-pv-text">{bodyText}</div> : null}
                     {items.length > 0 ? (
                         <ListTag className={ordered ? 'is-ordered' : ''}>
-                            {items.map((item, index) => (
-                                <li key={index}>
-                                    {textValue(item) || `Пункт ${index + 1}`}
-                                </li>
-                            ))}
+                            {items.map((item, index) => {
+                                const itemRich = htmlBody(item);
+
+                                return (
+                                    <li key={index}>
+                                        {itemRich !== null
+                                            ? <RichText html={itemRich} />
+                                            : textValue(item) || plainText(item.label ?? item.title ?? item.caption) || `Пункт ${index + 1}`}
+                                    </li>
+                                );
+                            })}
                         </ListTag>
-                    ) : !bodyText ? <Placeholder node={node} label="Пустой список" /> : null}
+                    ) : bodyText === '' && rich === null ? <Placeholder node={node} label="Пустой список" /> : null}
                 </div>
             );
             break;
         }
         case 'callout': {
             const tone = typeof props.tone === 'string' && ['info', 'success', 'warning', 'danger'].includes(props.tone) ? props.tone : 'info';
+            const rich = htmlBody(props);
             body = (
                 <aside className={`ed-pv-callout ed-pv-callout--${tone}`} role="note">
                     <div className="ed-pv-callout__head">
@@ -434,9 +608,10 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                         <strong>
                             <EditableText value={plainText(props.title)} placeholder="Выноска" canEdit={editable} label="Заголовок выноски" onCommit={edit('title')} />
                         </strong>
-                        <span className="ed-pv-tone">{tone}</span>
                     </div>
-                    <EditableText value={textValue(props)} placeholder="Важная информация" canEdit={editable} multiline label="Текст выноски" onCommit={edit('content')} />
+                    {rich !== null ? <RichText html={rich} /> : (
+                        <EditableText value={textValue(props)} placeholder="Важная информация" canEdit={editable} multiline label="Текст выноски" onCommit={edit('content')} />
+                    )}
                 </aside>
             );
             break;
@@ -446,18 +621,35 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
             const fit = fitFor(node);
             const srcset = srcsetFor(props);
             const radius = Math.max(0, Math.min(64, numberValue(props.radius, 0)));
+            const rawWidth = numberValue(props.width, Number.NaN);
+            const rawHeight = numberValue(props.height, Number.NaN);
+            const width = Number.isFinite(rawWidth) ? Math.max(1, Math.min(4000, rawWidth)) : undefined;
+            const height = Number.isFinite(rawHeight) ? Math.max(1, Math.min(4000, rawHeight)) : undefined;
+            const href = safeUrl(props.href);
+            const load = src !== null ? imageLoading(props, imageState) : null;
+            const image = src ? (
+                <img
+                    src={src}
+                    srcSet={srcset === '' ? undefined : srcset}
+                    sizes="(max-width: 639px) 100vw, 720px"
+                    alt={plainText(props.alt)}
+                    width={width}
+                    height={height}
+                    loading={load?.loading ?? 'lazy'}
+                    fetchPriority={load?.fetchPriority}
+                    decoding="async"
+                    style={{
+                        objectFit: fit as CSSProperties['objectFit'],
+                        borderRadius: `${radius}px`,
+                        ...(width !== undefined ? { width: `${width}px` } : {}),
+                        ...(height !== undefined ? { height: `${height}px` } : {}),
+                        maxWidth: '100%',
+                    }}
+                />
+            ) : <Placeholder node={node} label="Выберите изображение в инспекторе" />;
             body = (
-                <figure className={`ed-pv-image ed-pv-image--${fit}`}>
-                    {src ? (
-                        <img
-                            src={src}
-                            srcSet={srcset === '' ? undefined : srcset}
-                            sizes="(max-width: 639px) 100vw, 720px"
-                            alt={plainText(props.alt)}
-                            loading="lazy"
-                            style={{ objectFit: fit as CSSProperties['objectFit'], borderRadius: `${radius}px` }}
-                        />
-                    ) : <Placeholder node={node} label="Выберите изображение в инспекторе" />}
+                <figure className={`ed-pv-image ed-pv-image--${fit}`} style={mediaScaleStyle(props)}>
+                    {href !== null ? <a href={href}>{image}</a> : image}
                     {plainText(props.caption) !== '' ? <figcaption>{plainText(props.caption)}</figcaption> : null}
                 </figure>
             );
@@ -465,15 +657,22 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
         }
         case 'gallery':
         case 'slider': {
-            const items = itemArray(props.slides ?? props.items);
+            const items = itemArray(Array.isArray(props.items) && props.items.length > 0 ? props.items : props.slides);
             const columns = Math.max(1, Math.min(6, numberValue(props.columns, 2)));
             body = (
-                <div className={`ed-pv-gallery${node.type === 'slider' ? ' is-slider' : ''}`} style={node.type === 'gallery' ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
+                <div
+                    className={`ed-pv-gallery${node.type === 'slider' ? ' is-slider' : ''}`}
+                    style={{
+                        ...mediaScaleStyle(props),
+                        ...(node.type === 'gallery' ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : {}),
+                    }}
+                >
                     {items.length > 0 ? items.map((item, index) => {
                         const src = safeUrl(item.src ?? item.imageUrl ?? item.url);
                         const srcset = srcsetFor(item);
                         const itemFit = fitFor(node, item);
                         const itemRadius = Math.max(0, Math.min(64, numberValue(item.radius, numberValue(props.radius, 0))));
+                        const itemLoad = src !== null ? imageLoading(item, imageState) : null;
                         return (
                             <figure key={index} className={`ed-pv-gallery__item ed-pv-gallery__item--${itemFit}`}>
                                 {src ? (
@@ -482,7 +681,9 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                                         srcSet={srcset === '' ? undefined : srcset}
                                         sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
                                         alt={plainText(item.alt)}
-                                        loading="lazy"
+                                        loading={itemLoad?.loading ?? 'lazy'}
+                                        fetchPriority={itemLoad?.fetchPriority}
+                                        decoding="async"
                                         style={{ objectFit: itemFit as CSSProperties['objectFit'], borderRadius: `${itemRadius}px` }}
                                     />
                                 ) : <Placeholder node={node} label={`Слайд ${index + 1}`} />}
@@ -500,7 +701,13 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
         case 'video': {
             const rawSrc = typeof props.src === 'string' ? props.src : '';
             const embedCandidate = embedPreviewUrl(props.embedUrl) ?? embedPreviewUrl(rawSrc);
-            const localSrc = embedCandidate === null ? safeUrl(rawSrc) : null;
+            const provider = typeof props.provider === 'string' ? props.provider.trim().toLowerCase() : '';
+            const hasVideoExtension = /\.(mp4|m4v|webm|ogv|ogg|mov)(?:[?#]|$)/i.test(rawSrc);
+            const isLocalPath = /^\/(?:storage|images)\//.test(rawSrc);
+            const useLocalVideo = rawSrc !== ''
+                && !EMBED_PROVIDERS.has(provider)
+                && (provider === 'local' || provider === '' || hasVideoExtension || isLocalPath);
+            const localSrc = embedCandidate === null && useLocalVideo ? safeUrl(rawSrc) : null;
             const poster = safeUrl(props.poster);
             const variants = recordValue(props.variants);
             const sourceUrls = localSrc === null ? [] : Array.from(new Set([
@@ -508,8 +715,13 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                 ...(['sd', 'hd'] as const).map((key) => safeUrl(variants[key])).filter((url): url is string => url !== null),
             ]));
             const sources = sourceUrls.map((url) => ({ url, type: videoSourceType(props.mimeType, url) }));
+            const aspect = mediaAspect(props);
+            const videoStyle: CSSProperties = {
+                ...mediaScaleStyle(props),
+                ...(aspect !== undefined ? { '--video-aspect': aspect } as CSSProperties : {}),
+            };
             body = (
-                <div className="ed-pv-video">
+                <div className="ed-pv-video" style={videoStyle}>
                     {embedCandidate !== null && isEmbedHost(embedCandidate) ? (
                         <iframe src={embedCandidate} title={plainText(props.title) || 'Видео'} loading="lazy" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                     ) : sources.length > 0 ? (
@@ -579,6 +791,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
             break;
         }
         case 'card': {
+            const rich = htmlBody(props);
             body = (
                 <article className="ed-pv-card">
                     {plainText(props.icon) ? <span className="ed-pv-card__icon" aria-hidden="true">{plainText(props.icon)}</span> : null}
@@ -592,7 +805,9 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                         )}
                     </h3>
                     {plainText(props.subtitle) !== '' ? <p className="ed-pv-card__subtitle"><EditableText value={plainText(props.subtitle)} canEdit={editable} label="Подзаголовок карточки" onCommit={edit('subtitle')} /></p> : null}
-                    <EditableText value={textValue(props)} placeholder="Краткое описание" canEdit={editable} multiline label="Текст карточки" onCommit={edit('content')} />
+                    {rich !== null ? <RichText html={rich} /> : (
+                        <EditableText value={textValue(props)} placeholder="Краткое описание" canEdit={editable} multiline label="Текст карточки" onCommit={edit('content')} />
+                    )}
                     {safeUrl(props.href) ? <span className="ed-pv-href">{safeUrl(props.href)}</span> : null}
                 </article>
             );
@@ -600,6 +815,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
         }
         case 'accordion': {
             const items = itemArray(props.items);
+            const rich = htmlBody(props);
             body = (
                 <div className="ed-pv-accordion">
                     {plainText(props.title) !== '' || editable ? (
@@ -608,14 +824,18 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                             initiallyOpen
                             summary={<EditableText value={plainText(props.title)} placeholder="Заголовок аккордеона" canEdit={editable} label="Заголовок аккордеона" onCommit={edit('title')} />}
                         >
-                            {textValue(props) || 'Содержимое аккордеона'}
+                            {rich !== null ? <RichText html={rich} /> : textValue(props) || 'Содержимое аккордеона'}
                         </PreviewDetails>
                     ) : null}
-                    {items.map((item, index) => (
-                        <PreviewDetails key={index} summary={plainText(item.title) || plainText(item.text) || `Пункт ${index + 1}`}>
-                            {plainText(item.content ?? item.text) || 'Ответ'}
-                        </PreviewDetails>
-                    ))}
+                    {items.map((item, index) => {
+                        const itemRich = htmlBody(item);
+
+                        return (
+                            <PreviewDetails key={index} summary={plainText(item.title) || plainText(item.text) || `Пункт ${index + 1}`}>
+                                {itemRich !== null ? <RichText html={itemRich} /> : textValue(item) || 'Ответ'}
+                            </PreviewDetails>
+                        );
+                    })}
                 </div>
             );
             break;
@@ -639,7 +859,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                     <span className="ed-pv-icon" style={{ color: safeColor(props.color, '#0A4093'), fontSize: `${size}px` }} aria-hidden="true">
                         {ICON_GLYPHS[name] ?? '•'}
                     </span>
-                    <EditableText value={plainText(props.label) || name} canEdit={editable} label="Подпись иконки" onCommit={edit('label')} />
+                    <EditableText value={plainText(props.label) || name} canEdit={editable} className="ed-sr-only" label="Подпись иконки для экранного диктора" onCommit={edit('label')} />
                 </div>
             );
             break;
@@ -682,7 +902,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
             break;
         }
         default: {
-            const title = textValue({ content: props.title });
+            const title = plainText(props.title);
             body = (
                 <div className="ed-pv-container">
                     {title !== '' ? (
@@ -715,7 +935,6 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                 </>
             ) : null}
             {body}
-            {hasHtml ? <span className="ed-pv-html-hint">HTML sanitized on publish</span> : null}
         </div>
     );
 }

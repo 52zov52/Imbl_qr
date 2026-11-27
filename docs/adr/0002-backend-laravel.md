@@ -37,7 +37,7 @@
 
 ## Alternatives considered
 
-- Собственный PHP-фреймворк — отвергнут: потеряем встроенныеauth/queue/ORM/validation.
+- Собственный PHP-фреймворк — отвергнут: потеряем встроенные auth/queue/ORM/validation.
 - Headless API + SPA целиком — отвергнут: требуется Blade-оболочка и простой публичный рендер без тяжёлого JS.
 
 ## Verification

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import type { EditorApi } from '../api';
 import { errorMessage } from '../api';
 import type { MediaAsset, MediaPagination, MediaSelection } from '../types';
-import { safeUrl } from '../types';
+import { isValidVariantKey, safeUrl } from '../types';
 import { Icon } from './Toolbar';
 
 export interface MediaPickerProps {
@@ -77,13 +77,22 @@ function parseSrcset(srcset: string | undefined): Record<string, string> {
         if (!url || !descriptor || rest.length > 0) {
             continue;
         }
-        const match = /^(\d+)w$/.exec(descriptor);
-        if (match) {
-            result[match[1]] = url;
+        const width = /^(\d+)w$/.exec(descriptor);
+        if (width) {
+            result[width[1]] = url;
+            continue;
+        }
+        const dpr = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
+        if (dpr) {
+            result[`${dpr[1]}x`] = url;
         }
     }
 
     return result;
+}
+
+function srcsetDescriptor(key: string): string {
+    return key.toLowerCase().endsWith('x') ? key : `${key}w`;
 }
 
 function toSelection(asset: MediaAsset): MediaSelection | null {
@@ -95,11 +104,11 @@ function toSelection(asset: MediaAsset): MediaSelection | null {
     const variants: Record<string, string> = {};
     for (const [key, value] of Object.entries(sourceVariants)) {
         const safeVariant = safeUrl(value);
-        if (safeVariant && /^[a-zA-Z0-9_]{1,20}$/.test(key)) {
+        if (safeVariant && isValidVariantKey(key)) {
             variants[key] = safeVariant;
         }
     }
-    const srcset = asset.srcset ?? Object.entries(variants).map(([key, value]) => `${value} ${key}w`).join(', ');
+    const srcset = asset.srcset ?? Object.entries(variants).map(([key, value]) => `${value} ${srcsetDescriptor(key)}`).join(', ');
 
     return {
         url,
@@ -112,6 +121,20 @@ function toSelection(asset: MediaAsset): MediaSelection | null {
         srcset,
         mimeType: typeof asset.mimeType === 'string' ? asset.mimeType : null,
     };
+}
+
+function mediaStatusLabel(status: string): string {
+    if (status === 'ready') {
+        return 'готов';
+    }
+    if (status === 'failed') {
+        return 'ошибка обработки';
+    }
+    if (status === 'processing') {
+        return 'обрабатывается';
+    }
+
+    return status;
 }
 
 function assetSize(bytes: number | null): string {
@@ -146,7 +169,10 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
     const [uploading, setUploading] = useState(false);
     const [dragActive, setDragActive] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [uploadedIds, setUploadedIds] = useState<Set<string>>(() => new Set());
     const requestRef = useRef(0);
+    const uploadRef = useRef(0);
+    const localAssetsRef = useRef<Map<string, MediaAsset>>(new Map());
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -191,7 +217,15 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                 const ready = (response.data ?? []).filter((asset) => asset.status === 'ready');
                 setAssets((current) => {
                     if (!append) {
-                        return ready;
+                        const readyIds = new Set(ready.map((asset) => String(asset.id)));
+                        for (const id of readyIds) {
+                            localAssetsRef.current.delete(id);
+                        }
+                        const pending = Array.from(localAssetsRef.current.values()).filter(
+                            (asset) => asset.status !== 'ready' && !readyIds.has(String(asset.id)),
+                        );
+
+                        return [...pending, ...ready];
                     }
                     const seen = new Set(current.map((asset) => String(asset.id)));
 
@@ -224,7 +258,7 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
     }, [load]);
 
     const upload = async (file: File | undefined): Promise<void> => {
-        if (!file || !canEdit) {
+        if (!file || !canEdit || uploading) {
             return;
         }
         if (!fileMatchesAccept(file, accept)) {
@@ -234,6 +268,8 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
 
             return;
         }
+        const uploadId = uploadRef.current + 1;
+        uploadRef.current = uploadId;
         setUploading(true);
         setError(null);
         requestRef.current += 1;
@@ -241,7 +277,13 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
         setLoadingMore(false);
         try {
             const asset = await api.uploadMedia(file);
-            setAssets((current) => [asset, ...current.filter((item) => String(item.id) !== String(asset.id))]);
+            if (uploadId !== uploadRef.current) {
+                return;
+            }
+            const assetId = String(asset.id);
+            localAssetsRef.current.set(assetId, asset);
+            setAssets((current) => [asset, ...current.filter((item) => String(item.id) !== assetId)]);
+            setUploadedIds((current) => new Set(current).add(assetId));
             onNotice(
                 asset.status === 'ready'
                     ? `Файл «${asset.name}» загружен`
@@ -249,11 +291,16 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                 asset.status === 'ready' ? 'success' : 'info',
             );
         } catch (caught) {
+            if (uploadId !== uploadRef.current) {
+                return;
+            }
             const message = errorMessage(caught);
             setError(message);
             onNotice(message, 'error');
         } finally {
-            setUploading(false);
+            if (uploadId === uploadRef.current) {
+                setUploading(false);
+            }
         }
     };
 
@@ -286,9 +333,18 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
         }
     };
 
-    const readyAssets = useMemo(
-        () => assets.filter((asset) => asset.status === 'ready' && (initialKind === 'all' || asset.kind === initialKind)),
-        [assets, initialKind],
+    const visibleAssets = useMemo(
+        () => assets.filter((asset) => {
+            if (kind !== 'all' && asset.kind !== kind) {
+                return false;
+            }
+            if (asset.status === 'ready') {
+                return true;
+            }
+
+            return uploadedIds.has(String(asset.id)) && (initialKind === 'all' || asset.kind === initialKind);
+        }),
+        [assets, kind, initialKind, uploadedIds],
     );
     const canLoadMore = pagination !== null && page < pagination.lastPage && !loadingMore;
 
@@ -365,12 +421,12 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                 </label>
 
                 {loading ? <p className="ed-empty" role="status" aria-busy="true">Загрузка списка…</p> : null}
-                {!loading && readyAssets.length === 0 && !error ? <p className="ed-empty">Ничего не найдено. Измените запрос или загрузите файл.</p> : null}
+                {!loading && visibleAssets.length === 0 && !error ? <p className="ed-empty">Ничего не найдено. Измените запрос или загрузите файл.</p> : null}
                 <div className="ed-media-grid">
-                    {readyAssets.map((asset) => {
+                    {visibleAssets.map((asset) => {
                         const url = safeUrl(asset.url);
                         const thumb = safeUrl(asset.thumbnailUrl) ?? url;
-                        const disabled = !url || !canEdit || !acceptsKind(asset.kind);
+                        const disabled = !url || !canEdit || asset.status !== 'ready' || !acceptsKind(asset.kind);
 
                         return (
                             <button
@@ -378,7 +434,7 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                                 className={`ed-media-card${asset.kind === 'video' ? ' is-video' : ''}`}
                                 key={asset.id}
                                 disabled={disabled}
-                                title={disabled ? 'Файл недоступен' : `Выбрать ${asset.name}`}
+                                title={asset.status !== 'ready' ? 'Файл ещё обрабатывается' : disabled ? 'Файл недоступен для этого поля' : `Выбрать ${asset.name}`}
                                 onClick={() => {
                                     const selection = toSelection(asset);
                                     if (selection && canEdit && acceptsKind(asset.kind)) {
@@ -392,7 +448,7 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                                 </span>
                                 <span className="ed-media-card__name">{asset.name}</span>
                                 <span className="ed-media-card__meta">
-                                    {asset.kind} · {asset.status} · {assetSize(asset.sizeBytes)}
+                                    {asset.kind} · {mediaStatusLabel(asset.status)} · {assetSize(asset.sizeBytes)}
                                 </span>
                             </button>
                         );
@@ -410,10 +466,23 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                                 void load(next, true);
                             }}
                         >
-                            Загрузить ещё · {readyAssets.length} из {pagination?.total ?? 0}
+                            Загрузить ещё · {visibleAssets.length} из {pagination?.total ?? 0}
                         </button>
                     </div>
                 ) : null}
+                <div className="ed-media-more">
+                    <button
+                        type="button"
+                        className="ed-btn ed-btn--tiny"
+                        disabled={!canEdit || loading || loadingMore || uploading}
+                        onClick={() => {
+                            setPage(1);
+                            void load(1, false);
+                        }}
+                    >
+                        Обновить список
+                    </button>
+                </div>
                 {loadingMore ? <p className="ed-field__hint" role="status" aria-busy="true">Загрузка следующей страницы…</p> : null}
             </div>
         </dialog>

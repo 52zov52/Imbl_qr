@@ -1,6 +1,6 @@
 # QR-space — платформа QR-страниц Южного университета (ИУБиП) / IMBL
 
-> **Статус:** 0.1.0, локальная разработка завершена и проверена. Маршруты, контроллеры, редактор со всеми 22 типами блоков, публичный рендер, 6 готовых дизайнов и 224 теста работают; деплой на Beget, production-аудит и restore drill ещё не выполнены. Результаты — в [TESTING.md](TESTING.md).
+> **Статус:** 0.1.0, локальная разработка завершена и проверена. Маршруты, контроллеры, редактор со всеми 22 типами блоков, публичный рендер и 6 готовых дизайнов работают; последний зафиксированный полный прогон — 238 тестов (TEST-40). Реальный деплой на Beget, production-нагрузка и restore drill не выполнялись. Результаты — в [TESTING.md](TESTING.md).
 
 QR-space — внутренняя платформа для создания отдельных информационных QR-страниц. Иерархии **Event / Exhibition / Showcase / Collection нет и не планируется**: каждая страница самостоятельна, имеет неизменяемые `public_id` и `qr_token`, собственный QR, статистику, версии и историю.
 
@@ -8,10 +8,11 @@ QR-space — внутренняя платформа для создания о�
 
 | Область | Решение |
 |---|---|
-|_backend| Laravel 13.43, PHP 8.5.4, Eloquent, SQLite локально, MySQL/MariaDB-готовые миграции для Beget |
+|Backend| Laravel 13.43, PHP 8.5.4, Eloquent, SQLite локально, MySQL/MariaDB-готовые миграции для Beget |
 |Интерфейс| Blade-оболочки public/admin + React 19 / TypeScript / Vite 8 / Tailwind 4 для визуального редактора |
 |Модель страницы| Версионированный структурированный JSON (`schema version 1`), безопасный детерминированный рендер |
-|QR| `endroid/qr-code` 6.2; печатная цель всегда `/q/{token}` → запись скана → `302` на `/p/{public_id}` |
+|QR| `endroid/qr-code` 6.2; печатная цель всегда `/q/{token}` → запись скана → `302` на `/p/{public_id}`; админские точки — `/admin/pages/{page}/qr` и `/admin/pages/{page}/qr/{format}` |
+|Главная| Ровно одна метка «Самбекские высоты», без блока категорий/тегов и без тире `—`; техническая QR-схема убрана |
 |Медиа| Изображения/видео/аудио/документы, GD-варианты, SVG-санитизация, FFmpeg через очередь; локальный disk отдаёт относительные `/storage/...` (`MEDIA_BASE_URL`), S3-совместимый диск опционален |
 |Роли| Только `super_admin` и `admin`. Саморегистрации и восстановления по e-mail нет |
 |Хостинг| Beget shared как целевой Web-режим; VPS/Docker/Kubernetes — для долгоживущих воркеров и FFmpeg |
@@ -37,9 +38,9 @@ npm run build
 php artisan serve
 ```
 
-Для MySQL/MariaDB до `migrate` заполните `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` в `.env`.
+Для MySQL/MariaDB до `migrate` заполните `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` в `.env`. Команда `composer run setup` уже копирует `.env`, создаёт `database/database.sqlite` на SQLite-профиле, применяет миграции и собирает ассеты; проверено в изолированной копии (TEST-41).
 
-> **Проверка:** `php artisan serve`, затем откройте `/`, `/catalog`, `/admin/login`. Демо-аккаунты из `DemoContentSeeder`: `superadmin@iubip.local` / `SuperAdmin!2026` и `admin@iubip.local` / `AdminDemo!2026`; при первом входе требуется смена пароля.
+> **Проверка:** `php artisan serve`, затем откройте `/`, `/catalog`, `/admin/login`. Демо-аккаунты из `DemoContentSeeder` — `superadmin@iubip.local` / `SuperAdmin!2026` и `admin@iubip.local` / `AdminDemo!2026` — создаются только в `local`/`testing`; при первом входе требуется смена пароля. В production первого администратора создавайте через `php artisan qr:admin`.
 
 ## Целевая карта маршрутов
 
@@ -52,14 +53,16 @@ php artisan serve
 | `GET /admin/login`, `POST /admin/login`, `POST /admin/logout` | Вход/выход админки | аноним / авторизованный |
 | `GET /admin/password/edit`, `PUT /admin/password` | Принудительная смена пароля | авторизованный с `must_change_password` |
 | `GET /admin`, `GET /admin/pages`, `GET /admin/pages/{page}/edit` | Blade-оболочки админки и редактора | `admin`, `super_admin` |
-| `/api/v1/admin/...` | Версионированный внутренний JSON API редактора/админки | `web`-сессия + роли + CSRF |
-| `GET /admin/qr/{qrCode}.{png,svg,pdf}` | Скачивание QR | `admin`, `super_admin` |
+| `/api/v1/admin/...` | Версионированный внутренний JSON API редактора/медиа | `web`-сессия + роли + CSRF |
+| `POST /api/v1/admin/pages/{page}/editor/publish` | Публикация снимка из редактора | `admin`, `super_admin` |
+| `GET`, `PUT /admin/pages/{page}/qr` | Просмотр и сохранение оформления QR | `admin`, `super_admin` |
+| `GET /admin/pages/{page}/qr/{format}` | Экспорт QR (png/svg/pdf); `/admin/qr/{qrCode}.*` не реализован | `admin`, `super_admin` |
 
 ## Текущее состояние
 
 | Состояние | Что есть |
 |---|---|
-| ✅ Реализовано и проверено локально | Миграции, модели, enums, `PageDocument`, `RichTextSanitizer`, `SafeUrl`, `StyleCompiler`, сервисы, middleware, политики, 65 admin/публичных маршрутов, Blade-админка, публичный рендер 22 типов блоков, React/TS-редактор, 6 готовых дизайнов страниц, QR PNG/SVG/PDF, бэкапы; 224 теста, сборка Vite, TypeScript, browser/load/dependency smoke |
+| ✅ Реализовано и проверено локально | Миграции, модели, enums, `PageDocument`, `RichTextSanitizer`, `SafeUrl`, `StyleCompiler`, сервисы, middleware, политики, 65 admin/публичных маршрутов, Blade-админка, публичный рендер 22 типов блоков, React/TS-редактор, 6 готовых дизайнов страниц, QR PNG/SVG/PDF, бэкапы; 238 тестов по TEST-40, сборка Vite, TypeScript, browser/load/dependency smoke |
 | 🚧 Требует доработки перед релизом | Offsite/шифрование бэкапов и restore drill, security headers/CSP, axe/Lighthouse audit, production-нагрузочное тестирование |
 | ⛔ Не подтверждено | Реальный деплой на Beget, PHP 8.5/Composer 2/workers/FFmpeg/Redis/CDN/S3 на хостинге, тарифы и доступность после инцидента 11/2026. Статусы — в [TESTING.md](TESTING.md) |
 

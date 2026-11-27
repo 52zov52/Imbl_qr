@@ -23,7 +23,12 @@ final class PageController extends Controller
             ->where('status', PageStatus::Published->value)
             ->firstOrFail();
 
-        $document = PageDocument::normalize($page->published_document ?? $page->draft_document);
+        $publishedDocument = $page->published_document;
+        if (! is_array($publishedDocument)) {
+            abort(404);
+        }
+
+        $document = PageDocument::normalize($publishedDocument);
         $viaQr = $request->input('src') === 'qr';
 
         $this->analytics->recordView($page, $viaQr, $page->qrCode);

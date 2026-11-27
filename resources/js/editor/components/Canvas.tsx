@@ -1,9 +1,9 @@
 import { useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Device, PageBackground, PageCanvas, PageDocument, PageNode } from '../types';
-import { numberValue, safeColor, safeUrl } from '../types';
+import { DEVICE_LABELS, numberValue, safeColor, safeUrl } from '../types';
 import { applySnap, canContain, deviceWidth, findNode, geometryFor, isDescendant, isStackedDevice, nodeTypeLabel, rootNode, type Geometry, type NodePatch } from '../store';
 import { Icon } from './Toolbar';
-import { NodePreview } from './NodePreview';
+import { NodePreview, type PreviewRenderState } from './NodePreview';
 
 const END_DROP_ID = '__end__';
 
@@ -23,19 +23,45 @@ export interface CanvasProps {
 }
 
 function pageBackgroundStyle(background: PageBackground): CSSProperties {
-    const style: CSSProperties = { backgroundColor: safeColor(background.color, '#F2F7FF') };
     if (background.type === 'gradient' || background.type === 'pattern') {
-        style.backgroundImage = `linear-gradient(${numberValue(background.angle, 135)}deg, ${safeColor(background.gradientFrom, '#0A4093')}, ${safeColor(background.gradientTo, '#F24944')})`;
-    } else if (background.type === 'image') {
-        const url = safeUrl(background.imageUrl);
-        if (url) {
-            style.backgroundImage = `url("${url.replace(/"/g, '%22')}")`;
-            style.backgroundSize = 'cover';
-            style.backgroundPosition = 'center';
-        }
+        return {
+            backgroundImage: `linear-gradient(${numberValue(background.angle, 135)}deg, ${safeColor(background.gradientFrom, '#0A4093')}, ${safeColor(background.gradientTo, '#F24944')})`,
+        };
+    }
+    if (background.type === 'image') {
+        return {};
     }
 
-    return style;
+    return { backgroundColor: safeColor(background.color, '#F2F7FF') };
+}
+
+/** Mirrors the image/overlay markup in views/public/page.blade.php. */
+function PageBackgroundLayers({ background }: { background: PageBackground }) {
+    if (background.type !== 'image') {
+        return null;
+    }
+    const url = safeUrl(background.imageUrl);
+    if (url === null) {
+        return null;
+    }
+    const overlayOpacity = Math.max(0, Math.min(1, numberValue(background.overlayOpacity, 0.15)));
+    const blur = Math.max(0, Math.min(40, numberValue(background.blur, 0)));
+
+    return (
+        <>
+            <img className="ed-page-bg" src={url} alt="" aria-hidden="true" decoding="async" />
+            {overlayOpacity > 0 ? (
+                <span
+                    className="ed-page-bg-overlay"
+                    style={{
+                        backgroundColor: safeColor(background.overlayColor, '#0A4093'),
+                        opacity: overlayOpacity,
+                        ...(blur > 0 ? { backdropFilter: `blur(${Math.round(blur)}px)` } : {}),
+                    }}
+                />
+            ) : null}
+        </>
+    );
 }
 
 function CanvasBar({
@@ -53,8 +79,8 @@ function CanvasBar({
         <div className="ed-canvas-bar" role="toolbar" aria-label="Настройки холста">
             <div className="ed-seg-group" role="group" aria-label="Устройство">
                 {(['desktop', 'tablet', 'mobile'] as Device[]).map((value) => (
-                    <button type="button" key={value} className="ed-seg" aria-pressed={device === value} disabled={!canEdit} onClick={() => onSetDevice(value)} title={value}>
-                        {value === 'desktop' ? 'Desktop' : value === 'tablet' ? 'Tablet' : 'Mobile'}
+                    <button type="button" key={value} className="ed-seg" aria-pressed={device === value} disabled={!canEdit} onClick={() => onSetDevice(value)} title={DEVICE_LABELS[value]}>
+                        {DEVICE_LABELS[value]}
                     </button>
                 ))}
             </div>
@@ -103,13 +129,14 @@ interface CanvasNodeProps {
     selectedId: string;
     canEdit: boolean;
     stacked: boolean;
+    imageState: PreviewRenderState;
     onSelect(id: string): void;
     onUpdateNode(id: string, patch: NodePatch): void;
     onDelete(id: string): void;
     onMove(id: string, parentId: string, index: number): void;
 }
 
-function CanvasNode({ node, parentId, index, document, device, zoom, selectedId, canEdit, stacked, onSelect, onUpdateNode, onDelete, onMove }: CanvasNodeProps) {
+function CanvasNode({ node, parentId, index, document, device, zoom, selectedId, canEdit, stacked, imageState, onSelect, onUpdateNode, onDelete, onMove }: CanvasNodeProps) {
     const geometry = geometryFor(node, device, index);
     const [preview, setPreview] = useState<Geometry | null>(null);
     const previewRef = useRef<Geometry | null>(null);
@@ -344,7 +371,7 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
                     {nodeTypeLabel(node.type)}
                     {isHiddenHere ? <span className="ed-canvas-node__hidden-tag">скрыт на {device}</span> : null}
                 </span>
-                <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} compact />
+                <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} compact renderState={imageState} />
             </div>
             {isSelected && canEdit && !node.locked && !stacked
                 ? handleClasses.map((handle) => (
@@ -376,6 +403,7 @@ function CanvasNode({ node, parentId, index, document, device, zoom, selectedId,
                             selectedId={selectedId}
                             canEdit={canEdit}
                             stacked={stacked}
+                            imageState={imageState}
                             onSelect={onSelect}
                             onUpdateNode={onUpdateNode}
                             onDelete={onDelete}
@@ -408,6 +436,8 @@ export function Canvas({
     const width = deviceWidth(document, device);
     const factor = zoom / 100;
     const stacked = isStackedDevice(device);
+    const canvasImageState: PreviewRenderState = { imageCount: 0 };
+    const flowImageState: PreviewRenderState = { imageCount: 0 };
     const stageStyle: CSSProperties = stacked
         ? {
             width: `${width}px`,
@@ -493,6 +523,7 @@ export function Canvas({
                             stacked ? 'is-stacked' : '',
                             document.canvas.snapToGrid && !stacked ? 'has-grid' : '',
                         ].filter(Boolean).join(' ')} style={innerStyle}>
+                            <PageBackgroundLayers background={document.background} />
                             {root.children.map((node, index) => (
                                 <CanvasNode
                                     key={node.id}
@@ -505,6 +536,7 @@ export function Canvas({
                                     selectedId={selectedId}
                                     canEdit={canEdit}
                                     stacked={stacked}
+                                    imageState={canvasImageState}
                                     onSelect={onSelect}
                                     onUpdateNode={onUpdateNode}
                                     onDelete={onDelete}
@@ -516,7 +548,8 @@ export function Canvas({
                 </div>
             ) : (
                 <div className="ed-canvas-scroll ed-canvas-scroll--sections">
-                    <div className="ed-sections-list">
+                    <div className="ed-sections-list" style={pageBackgroundStyle(document.background)}>
+                        <PageBackgroundLayers background={document.background} />
                         {root.children.length === 0 ? (
                             <p className="ed-empty">Пока нет блоков. Добавьте первый блок через палитру выше.</p>
                         ) : (
@@ -561,7 +594,7 @@ export function Canvas({
                                         <span className="ed-section-card__count">{node.children.length} влож.</span>
                                     </div>
                                     <div className="ed-section-card__preview-wrap" draggable={false} onDragStart={(event) => event.stopPropagation()}>
-                                        <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} />
+                                        <NodePreview node={node} device={device} canEdit={canEdit} onEditText={editText} renderState={flowImageState} />
                                     </div>
                                     {node.children.length > 0 ? (
                                         <ul className="ed-section-card__children">
@@ -577,7 +610,7 @@ export function Canvas({
                                                         <span className="ed-section-card__child-type">{nodeTypeLabel(child.type)}</span>
                                                     </button>
                                                     <div className="ed-section-card__child-preview" draggable={false} onDragStart={(event) => event.stopPropagation()}>
-                                                        <NodePreview node={child} device={device} canEdit={canEdit} onEditText={editText} compact />
+                                                        <NodePreview node={child} device={device} canEdit={canEdit} onEditText={editText} compact renderState={flowImageState} />
                                                     </div>
                                                 </li>
                                             ))}

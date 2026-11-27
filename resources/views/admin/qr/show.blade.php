@@ -32,7 +32,7 @@
                 <div class="card__body">
                     <dl class="qr-info">
                         <div>
-                            <dt>Постоянный адрес QR</dt>
+                            <dt>Адрес сканирования (кодируется в QR)</dt>
                             <dd class="mono">{{ $page->qrUrl() }}</dd>
                         </div>
                         <div>
@@ -41,7 +41,7 @@
                         </div>
                         <div>
                             <dt>Целевой URL (после 302)</dt>
-                            <dd class="mono">{{ $qrCode->target_url ?? $page->publicUrl() }}</dd>
+                            <dd class="mono">{{ $page->publicUrl() }}</dd>
                         </div>
                     </dl>
                     <p class="note">Адрес QR-кода никогда не меняется: редактирование и публикация обновляют только содержимое страницы. Напечатанные коды остаются действительными.</p>

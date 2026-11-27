@@ -51,7 +51,7 @@ final class TemplateController extends Controller
             'document' => $document,
             'preview_path' => $request->input('preview_path'),
             'is_system' => false,
-            'is_active' => $request->boolean('is_active', true),
+            'is_active' => $request->boolean('is_active'),
             'created_by' => $request->user()?->id,
             'sort_order' => (int) $request->input('sort_order', 0),
         ]);
@@ -80,7 +80,7 @@ final class TemplateController extends Controller
         $template->category = $request->input('category');
         $template->document = PageDocument::normalize($request->input('document'));
         $template->preview_path = $request->input('preview_path');
-        $template->is_active = $request->boolean('is_active', true);
+        $template->is_active = $request->boolean('is_active');
         $template->sort_order = (int) $request->input('sort_order', 0);
         $template->save();
 

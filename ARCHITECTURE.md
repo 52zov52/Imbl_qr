@@ -63,19 +63,23 @@ flowchart LR
 
 ### 4.1 Публикация
 
-1. React отправляет документ в `PUT /api/v1/admin/pages/{id}/editor/document` → FormRequest → `PageDocument::normalize()`.
+1. React отправляет документ в `PUT /api/v1/admin/pages/{page}/editor/document` → FormRequest → `PageDocument::normalize()`.
 2. `PageService::saveDraft()` обновляет `draft_document`, `editor_mode`, `title`, `last_editor_id`; версия `auto` создаётся по таймеру, `manual` — по кнопке.
-3. `POST /api/v1/admin/pages/{page}/publish` в транзакции создаёт версию `publish`, копирует нормализованный документ в `published_document`, ставит `status=published`, `published_at`, пишет `PagePublication` и `audit_logs`. Веб-форма публикации (`POST /admin/pages/{page}/publish`) использует тот же сервис и отклоняется при активной блокировке редактирования.
+3. `POST /api/v1/admin/pages/{page}/editor/publish` в транзакции создаёт версию `publish`, копирует нормализованный документ в `published_document`, ставит `status=published`, `published_at`, пишет `PagePublication` и `audit_logs`. Веб-форма публикации (`POST /admin/pages/{page}/publish`) использует тот же сервис и отклоняется при активной блокировке редактирования. Отдельного `/api/v1/admin/pages/{page}/publish` нет.
 4. `published_document` больше не меняется до следующей явной публикации. Эндпоинт смены статуса принимает только `unpublished/deactivated/archived`; `published` отклоняется на уровне контроллера и сервиса.
 
 ### 4.2 QR-скан и просмотр
 
 1. Печатный QR содержит `URL::to('/q/'.$qr_token)`.
-2. `GET /q/{token}` находит `QrCode` по_IMMUTABLE token, вызывает `AnalyticsService::recordScan()` → `qr_scans`, инкремент `pages.scans_count`.
+2. `GET /q/{token}` находит `QrCode` по неизменяемому `qr_token`, вызывает `AnalyticsService::recordScan()` → `qr_scans`, инкремент `pages.scans_count`.
 3. Ответ — `302 Location: /p/{public_id}` (не `301`, чтобы статус страницы оставался управляемым).
 4. `GET /p/{public_id}` проверяет `status=published`, вызывает `recordView(viaQr: true)` → `page_views` с `is_qr=true`, инкремент `pages.views_count`.
 5. Рендер идёт только из `published_document` через allowlist block renderers.
 6. Изображение QR отдаёт отдельный публичный endpoint `GET /qr/{publicId}.{png|svg|pdf}`; он не записывает сканы и не подменяет цель `/q/{token}`.
+
+### 4.3 Главная страница
+
+Главная показывает ровно одну метку «Самбекские высоты», не выводит блок категорий и теги в карточках и не содержит тире `—`. Категории и теги продолжают работать в каталоге; настоящие QR-изображения остаются на карточках и публичных страницах.
 
 ## 5. Модель данных (основные таблицы)
 
@@ -121,7 +125,7 @@ flowchart LR
 
 Схема эволюционирует через новый `version` + миграцию документа; старые документы нормализуются в v1 до публикации.
 
-## 7. API surface (целевой)
+## 7. API surface (фактический)
 
 Все `/api/v1/admin/*` — сессионная аутентификация, CSRF, role/policy checks, ответы через API Resources.
 
@@ -130,27 +134,22 @@ flowchart LR
 | `POST` | `/admin/login`, `/admin/logout` | Вход/выход | аноним / авторизованный |
 | `GET`, `PUT` | `/admin/password/edit`, `/admin/password` | Принудительная смена пароля | `must_change_password` |
 | `GET` | `/admin`, `/admin/pages`, `/admin/pages/{page}/edit` | Blade-оболочки | `admin`, `super_admin` |
-| `GET`, `POST` | `/api/v1/admin/pages` | Список/создание страницы | `admin`, `super_admin` |
-| `GET`, `PUT`, `DELETE` | `/api/v1/admin/pages/{page}` | Просмотр/обновление/мягкое удаление | `admin`, `super_admin` |
-| `POST` | `/api/v1/admin/pages/{page}/restore` | Восстановление после soft delete | `admin`, `super_admin` |
-| `GET`, `PUT` | `/api/v1/admin/pages/{id}/editor/document` | Черновик документа | `admin`, `super_admin` |
-| `POST` | `/api/v1/admin/pages/{page}/publish` | Публикация снимка | `admin`, `super_admin` |
-| `POST` | `/api/v1/admin/pages/{page}/status` | `unpublished/deactivated/archived` | `admin`, `super_admin` |
-| `GET`, `POST` | `/api/v1/admin/pages/{page}/versions` | История / ручная версия | `admin`, `super_admin` |
-| `POST` | `/api/v1/admin/versions/{version}/restore` | Восстановление версии в черновик | `admin`, `super_admin` |
-| `POST`, `DELETE` | `/api/v1/admin/pages/{page}/lock` | acquire/release + heartbeat | `admin`, `super_admin` |
-| `POST`, `DELETE` | `/api/v1/admin/media`, `/api/v1/admin/media/{asset}` | Загрузка/удаление медиа | `admin`, `super_admin` |
-| `GET` | `/admin/qr/{qrCode}.{png,svg,pdf}` | Экспорт QR | `admin`, `super_admin` |
-| `GET` | `/api/v1/admin/analytics`, `/api/v1/admin/analytics/export.csv` | Дашборд и CSV | `admin`, `super_admin` |
-| `GET`, `POST` | `/api/v1/admin/users` | Управление аккаунтами | `super_admin` |
-| `POST` | `/api/v1/admin/users/{user}/password` | Сброс с forced change | `super_admin` |
-| `POST` | `/api/v1/admin/users/{user}/block`, `/unblock` | Блокировка | `super_admin` |
-| `GET`, `POST` | `/api/v1/admin/backups` | Журнал/создание бэкапа | `super_admin` |
-| `GET` | `/api/v1/admin/audit` | Журнал аудита | `super_admin` |
-| `GET`, `PUT` | `/api/v1/admin/settings` | Системные настройки | `super_admin` |
-| `GET` | `/q/{token}`, `/qr/{publicId}.{format}`, `/p/{public_id}`, `/catalog`, `/sitemap.xml` | Публичные точки | аноним |
+| `GET`, `POST`, `PUT`, `DELETE` | `/admin/pages`, `/admin/pages/{page}`, `/admin/pages/{page}/publish`, `/admin/pages/{page}/status`, `/admin/pages/{page}/duplicate` | CRUD, публикация и статусы через HTML | `admin`, `super_admin` |
+| `GET`, `PUT` | `/api/v1/admin/pages/{page}/editor/document` | Черновик документа редактора | `admin`, `super_admin` |
+| `POST`, `DELETE` | `/api/v1/admin/pages/{page}/editor/lock`, `/api/v1/admin/pages/{page}/editor/lock/release`, `/api/v1/admin/pages/{page}/editor/heartbeat` | Блокировка редактора и heartbeat | `admin`, `super_admin` |
+| `POST` | `/api/v1/admin/pages/{page}/editor/publish` | Публикация снимка | `admin`, `super_admin` |
+| `GET`, `POST` | `/api/v1/admin/media` | Список и загрузка медиа | `admin`, `super_admin` |
+| `GET`, `PUT`, `DELETE` | `/admin/media`, `/admin/media/{asset}` | Управление медиа через HTML | `admin`, `super_admin` |
+| `GET`, `PUT` | `/admin/pages/{page}/qr` | Просмотр и сохранение оформления QR | `admin`, `super_admin` |
+| `GET` | `/admin/pages/{page}/qr/{format}` | Экспорт QR (png/svg/pdf); `/admin/qr/{qrCode}.{png,svg,pdf}` не существует | `admin`, `super_admin` |
+| `GET` | `/admin/analytics`, `/admin/analytics/export` | Дашборд и CSV | `admin`, `super_admin` |
+| `GET`, `POST`, `PUT`, `DELETE` | `/admin/users`, `/admin/users/{user}`, `/admin/users/{user}/reset-password`, `/admin/users/{user}/block`, `/admin/users/{user}/unblock` | Управление аккаунтами | `super_admin` |
+| `GET`, `POST` | `/admin/backups` | Журнал/создание бэкапа | `super_admin` |
+| `GET` | `/admin/audit` | Журнал аудита | `super_admin` |
+| `GET`, `PUT` | `/admin/settings` | Системные настройки | `super_admin` |
+| `GET` | `/q/{token}`, `/qr/{publicId}.{format}`, `/p/{publicId}`, `/catalog`, `/sitemap.xml` | Публичные точки | аноним |
 
-> Таблица описывает целевой API-контракт. Фактически реализованные endpoint'ы 0.1.0 перечислены в `php artisan route:list --except-vendor`; часть super-only операций доступна через HTML `/admin/...`, а не через JSON API.
+> Таблица фиксирует фактически реализованные маршруты; полный список — `php artisan route:list --except-vendor`. Super-only операции доступны через HTML `/admin/...`, а внутренний JSON API ограничен редактором и медиа.
 
 ## 8. Матрица ролей
 

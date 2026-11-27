@@ -57,6 +57,8 @@ export interface ToolbarProps {
     canUndo: boolean;
     canRedo: boolean;
     canEdit: boolean;
+    canDuplicate: boolean;
+    canSave: boolean;
     canReset: boolean;
     showLayers: boolean;
     showInspector: boolean;
@@ -73,6 +75,10 @@ export interface ToolbarProps {
 
 const PALETTE_TYPES: NodeType[] = BLOCK_GROUPS.flatMap((group) => group.types);
 
+function actionTitle(label: string, reason: string | null): string {
+    return reason === null ? label : `${label} недоступно: ${reason}`;
+}
+
 export function Toolbar({
     title,
     mode,
@@ -80,6 +86,8 @@ export function Toolbar({
     canUndo,
     canRedo,
     canEdit,
+    canDuplicate,
+    canSave,
     canReset,
     showLayers,
     showInspector,
@@ -149,6 +157,14 @@ export function Toolbar({
         itemRefs.current[next]?.focus();
     };
 
+    const readOnlyReason = canEdit ? null : 'режим чтения';
+    const undoTitle = actionTitle('Отменить (Ctrl+Z)', readOnlyReason ?? (canUndo ? null : 'история пуста'));
+    const redoTitle = actionTitle('Повторить (Ctrl+Shift+Z)', readOnlyReason ?? (canRedo ? null : 'история пуста'));
+    const duplicateTitle = actionTitle('Дублировать блок', readOnlyReason ?? (canDuplicate ? null : 'выберите разблокированный блок, кроме корневого'));
+    const resetTitle = actionTitle('Сбросить черновик', readOnlyReason);
+    const saveTitle = actionTitle('Сохранить (Ctrl+S)', readOnlyReason
+        ?? (saveState === 'saving' ? 'сохранение выполняется' : canSave ? null : 'идёт публикация'));
+
     return (
         <div className="ed-toolbar" role="toolbar" aria-label="Инструменты редактора">
             <div className="ed-toolbar__brand" aria-hidden="true">
@@ -187,7 +203,7 @@ export function Toolbar({
                 {menuOpen ? (
                     <div className="ed-add__menu" id="ed-add-menu" ref={menuRef} role="region" aria-label="Палитра блоков">
                         {BLOCK_GROUPS.map((group) => (
-                            <section className="ed-add__group" key={group.label} aria-label={group.label}>
+                            <section className="ed-add__group" key={group.id} aria-label={group.label}>
                                 <h2 className="ed-add__group-title">{group.label}</h2>
                                 <div className="ed-add__items">
                                     {group.types.map((type) => {
@@ -206,7 +222,7 @@ export function Toolbar({
                                                 onFocus={() => setActiveIndex(index)}
                                                 onClick={() => insert(type)}
                                             >
-                                                <span className={`ed-type-dot ed-type-dot--${group.label.toLowerCase()}`} aria-hidden="true" />
+                                                <span className={`ed-type-dot ed-type-dot--${group.id}`} aria-hidden="true" />
                                                 {nodeTypeLabel(type)}
                                             </button>
                                         );
@@ -219,16 +235,16 @@ export function Toolbar({
             </div>
 
             <div className="ed-toolbar__group" role="group" aria-label="История и блоки">
-                <button type="button" className="ed-btn ed-btn--icon" aria-label="Отменить (Ctrl+Z)" title="Отменить (Ctrl+Z)" disabled={!canUndo || !canEdit} onClick={onUndo}>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label={undoTitle} title={undoTitle} disabled={!canUndo || !canEdit} onClick={onUndo}>
                     <Icon name="undo" />
                 </button>
-                <button type="button" className="ed-btn ed-btn--icon" aria-label="Повторить (Ctrl+Shift+Z)" title="Повторить (Ctrl+Shift+Z)" disabled={!canRedo || !canEdit} onClick={onRedo}>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label={redoTitle} title={redoTitle} disabled={!canRedo || !canEdit} onClick={onRedo}>
                     <Icon name="redo" />
                 </button>
-                <button type="button" className="ed-btn ed-btn--icon" aria-label="Дублировать блок" title="Дублировать блок" disabled={!canEdit} onClick={onDuplicate}>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label={duplicateTitle} title={duplicateTitle} disabled={!canDuplicate} onClick={onDuplicate}>
                     <Icon name="copy" />
                 </button>
-                <button type="button" className="ed-btn ed-btn--icon" aria-label="Сбросить черновик" title="Сбросить черновик" disabled={!canEdit || !canReset} onClick={onResetDraft}>
+                <button type="button" className="ed-btn ed-btn--icon" aria-label={resetTitle} title={resetTitle} disabled={!canEdit || !canReset} onClick={onResetDraft}>
                     <Icon name="reset" />
                 </button>
             </div>
@@ -247,9 +263,10 @@ export function Toolbar({
             <button
                 type="button"
                 className={`ed-btn ed-btn--save ed-save--${saveState}`}
-                disabled={!canEdit || saveState === 'saving'}
+                aria-label={saveTitle}
+                disabled={!canSave || saveState === 'saving'}
                 onClick={onSave}
-                title="Сохранить (Ctrl+S)"
+                title={saveTitle}
             >
                 <Icon name={saveState === 'saving' ? 'upload' : 'save'} />
                 Сохранить

@@ -14,10 +14,12 @@ import {
     rootNode,
     subtreeHeight,
     validateDocument,
+    type CoalesceMeta,
     type NodePatch,
 } from './editor/store';
 import {
     createNode,
+    isValidVariantKey,
     makeId,
     MAX_DEPTH,
     MAX_NODES,
@@ -80,12 +82,12 @@ function parseMediaPath(target: string): MediaPath | null {
         if (key === 'background' && rest.length === 2) {
             return { scope: 'propBackground', imageKey: rest[1] };
         }
-        if ((key === 'variants' || key === 'imageVariants') && rest.length === 2) {
-            return { scope: 'propVariant', key, variantKey: rest[1] };
+        if ((key === 'variants' || key === 'imageVariants') && rest.length >= 2) {
+            return { scope: 'propVariant', key, variantKey: rest.slice(1).join('.') };
         }
         if (rest.length >= 3 && /^\d+$/.test(rest[1])) {
-            if ((rest[2] === 'variants' || rest[2] === 'imageVariants') && rest.length === 4) {
-                return { scope: 'propItemVariant', key, index: Number(rest[1]), variantListKey: rest[2], widthKey: rest[3] };
+            if ((rest[2] === 'variants' || rest[2] === 'imageVariants') && rest.length >= 4) {
+                return { scope: 'propItemVariant', key, index: Number(rest[1]), variantListKey: rest[2], widthKey: rest.slice(3).join('.') };
             }
 
             return { scope: 'propItem', key, index: Number(rest[1]), itemKey: rest.slice(2).join('.') };
@@ -112,16 +114,21 @@ function parseMediaPath(target: string): MediaPath | null {
 function numericVariants(selection: MediaSelection): Record<string, string> {
     const result: Record<string, string> = {};
     for (const [key, url] of Object.entries(selection.variants ?? {})) {
-        if (/^\d+$/.test(key) && safeUrl(url)) {
+        if (isValidVariantKey(key) && safeUrl(url)) {
             result[key] = url;
         }
     }
     if (Object.keys(result).length === 0 && selection.srcset) {
         for (const part of selection.srcset.split(',')) {
             const [url, descriptor, ...extra] = part.trim().split(/\s+/);
-            const match = /^(\d+)w$/.exec(descriptor ?? '');
-            if (url && match && extra.length === 0 && safeUrl(url)) {
-                result[match[1]] = url;
+            const width = /^(\d+)w$/.exec(descriptor ?? '');
+            const dpr = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor ?? '');
+            if (url && extra.length === 0 && safeUrl(url)) {
+                if (width) {
+                    result[width[1]] = url;
+                } else if (dpr) {
+                    result[`${dpr[1]}x`] = url;
+                }
             }
         }
     }
@@ -277,7 +284,21 @@ function EditorApp(props: EditorAppProps) {
     const canEdit = lockStatus === 'active';
     const canEditRef = useRef(canEdit);
     canEditRef.current = canEdit;
-    const selected = findNode(state.document, state.selectedId) ?? rootNode(state.document);
+    const canUndoRef = useRef(state.past.length > 0);
+    canUndoRef.current = state.past.length > 0;
+    const canRedoRef = useRef(state.future.length > 0);
+    canRedoRef.current = state.future.length > 0;
+    const root = rootNode(state.document);
+    const selectedNode = findNode(state.document, state.selectedId);
+    const selected = selectedNode ?? root;
+    const selectedParent = selectedNode === null ? null : findParent(state.document, selectedNode.id);
+    const canDuplicate = canEdit
+        && selectedNode !== null
+        && selectedNode.id !== root.id
+        && !selectedNode.locked
+        && selectedParent !== null
+        && !selectedParent.locked;
+    const canSave = canEdit && !publishing;
 
     useEffect(() => {
         let cancelled = false;
@@ -515,17 +536,26 @@ function EditorApp(props: EditorAppProps) {
         const handleKeyDown = (event: KeyboardEvent): void => {
             if (event.defaultPrevented || !canEditRef.current || publishingRef.current || confirm !== null || mediaTarget !== null
                 || document.querySelector('dialog[open]') !== null
-                || !(event.ctrlKey || event.metaKey) || isEditableTarget(event.target)) {
+                || !(event.ctrlKey || event.metaKey) || event.altKey || isEditableTarget(event.target)) {
                 return;
             }
             const key = event.key.toLowerCase();
             if (key === 's') {
+                if (savingRef.current) {
+                    return;
+                }
                 event.preventDefault();
                 void save('manual');
             } else if (key === 'z') {
+                if (event.shiftKey ? !canRedoRef.current : !canUndoRef.current) {
+                    return;
+                }
                 event.preventDefault();
                 dispatch({ type: event.shiftKey ? 'REDO' : 'UNDO' });
             } else if (key === 'y') {
+                if (!canRedoRef.current) {
+                    return;
+                }
                 event.preventDefault();
                 dispatch({ type: 'REDO' });
             }
@@ -546,7 +576,8 @@ function EditorApp(props: EditorAppProps) {
             return;
         }
         const node = findNode(stateRef.current.document, id);
-        if (!node || node.locked || id === rootNode(stateRef.current.document).id) {
+        const parent = findParent(stateRef.current.document, id);
+        if (!node || node.locked || !parent || parent.locked || id === rootNode(stateRef.current.document).id) {
             return;
         }
         setConfirm({ type: 'delete', id, name: node.name, descendants: subtreeSize(node) - 1 });
@@ -566,9 +597,9 @@ function EditorApp(props: EditorAppProps) {
             dispatch({ type: 'TOGGLE_LOCK', id });
         }
     };
-    const rename = (id: string, name: string): void => {
+    const rename = (id: string, name: string, coalesce?: CoalesceMeta): void => {
         if (canEditRef.current && name.trim() !== '') {
-            dispatch({ type: 'RENAME', id, name });
+            dispatch({ type: 'RENAME', id, name, ...coalesce });
         }
     };
 
@@ -720,7 +751,7 @@ function EditorApp(props: EditorAppProps) {
         const currentState = stateRef.current;
         const node = findNode(currentState.document, id);
         const parent = findParent(currentState.document, id);
-        if (!node || !parent || parent.locked || !canEditRef.current) {
+        if (!node || !parent || node.id === rootNode(currentState.document).id || node.locked || parent.locked || !canEditRef.current) {
             return;
         }
         const clone = cloneNodeWithNewIds(node);
@@ -900,9 +931,11 @@ function EditorApp(props: EditorAppProps) {
                     title={state.document.title}
                     mode={state.document.mode}
                     saveState={saveState}
-                    canUndo={state.past.length > 0}
-                    canRedo={state.future.length > 0}
+                    canUndo={canUndoRef.current}
+                    canRedo={canRedoRef.current}
                     canEdit={canEdit}
+                    canDuplicate={canDuplicate}
+                    canSave={canSave}
                     canReset={canEdit}
                     showLayers={showLayers}
                     showInspector={showInspector}
@@ -925,11 +958,8 @@ function EditorApp(props: EditorAppProps) {
                         }
                     }}
                     onDuplicate={() => {
-                        if (canEditRef.current && stateRef.current.selectedId !== rootNode(stateRef.current.document).id) {
-                            const node = findNode(stateRef.current.document, stateRef.current.selectedId);
-                            if (node) {
-                                setConfirm({ type: 'duplicate', id: node.id, name: node.name });
-                            }
+                        if (canDuplicate && selectedNode) {
+                            setConfirm({ type: 'duplicate', id: selectedNode.id, name: selectedNode.name });
                         }
                     }}
                     onResetDraft={() => {
@@ -1000,19 +1030,19 @@ function EditorApp(props: EditorAppProps) {
                             onRename={rename}
                             onToggleVisible={toggleVisible}
                             onToggleLock={toggleLock}
-                            onSetBackground={(patch) => {
+                            onSetBackground={(patch, coalesce) => {
                                 if (canEditRef.current) {
-                                    dispatch({ type: 'SET_BACKGROUND', patch });
+                                    dispatch({ type: 'SET_BACKGROUND', patch, ...coalesce });
                                 }
                             }}
-                            onSetSeo={(patch) => {
+                            onSetSeo={(patch, coalesce) => {
                                 if (canEditRef.current) {
-                                    dispatch({ type: 'SET_SEO', patch });
+                                    dispatch({ type: 'SET_SEO', patch, ...coalesce });
                                 }
                             }}
-                            onSetCanvas={(patch) => {
+                            onSetCanvas={(patch, coalesce) => {
                                 if (canEditRef.current) {
-                                    dispatch({ type: 'SET_CANVAS', patch });
+                                    dispatch({ type: 'SET_CANVAS', patch, ...coalesce });
                                 }
                             }}
                             onSetDevice={(device) => dispatch({ type: 'SET_DEVICE', device })}

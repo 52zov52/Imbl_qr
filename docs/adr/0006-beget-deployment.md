@@ -48,4 +48,4 @@
 
 ## Verification
 
-DEPLOYMENT checklist и TEST-23. Все пункты на данный момент — «не выполнено».
+DEPLOYMENT checklist и TEST-23. Реально выполнены только локальные `bash -n` и два dry-run `deploy-beget.sh` (TEST-39, TEST-43). Реальный деплой, preflight на Beget, cron, `/q` → `/p`, production-нагрузка и security audit — «не выполнено».

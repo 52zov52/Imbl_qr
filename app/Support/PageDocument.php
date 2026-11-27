@@ -29,10 +29,10 @@ final class PageDocument
         'quote' => ['content', 'html', 'cite'],
         'list' => ['content', 'html', 'items', 'ordered'],
         'callout' => ['title', 'content', 'html', 'tone'],
-        'image' => ['src', 'imageUrl', 'alt', 'caption', 'fit', 'radius', 'width', 'height', 'loading', 'variants', 'imageVariants', 'href'],
-        'gallery' => ['items', 'columns', 'caption'],
-        'slider' => ['slides', 'items', 'caption'],
-        'video' => ['src', 'embedUrl', 'poster', 'provider', 'title', 'caption', 'variants', 'mimeType'],
+        'image' => ['src', 'imageUrl', 'alt', 'caption', 'fit', 'radius', 'width', 'height', 'loading', 'variants', 'imageVariants', 'href', 'scale'],
+        'gallery' => ['items', 'columns', 'caption', 'scale'],
+        'slider' => ['slides', 'items', 'caption', 'scale'],
+        'video' => ['src', 'embedUrl', 'poster', 'provider', 'title', 'caption', 'variants', 'mimeType', 'aspect', 'scale'],
         'audio' => ['src', 'caption', 'controls'],
         'document' => ['src', 'label', 'caption', 'files'],
         'button' => ['label', 'text', 'href', 'url', 'variant', 'targetBlank', 'icon'],
@@ -257,8 +257,16 @@ final class PageDocument
                 $key === 'background' => self::normalizeBackground(is_array($value) ? $value : []),
                 $key === 'items' || $key === 'slides' || $key === 'files' => self::normalizeItems(is_array($value) ? $value : []),
                 $key === 'variants' || $key === 'imageVariants' => self::normalizeVariantMap($value),
+                $key === 'aspect' => self::normalizeAspect($value),
+                $key === 'scale' => self::normalizeScale($value),
                 default => self::normalizeScalar($value),
             };
+        }
+
+        if (isset($result['html']) && is_string($result['html']) && trim(strip_tags($result['html'])) !== '') {
+            unset($result['content']);
+        } elseif (isset($result['content']) && is_string($result['content']) && trim(strip_tags($result['content'])) !== '') {
+            unset($result['html']);
         }
 
         return $result;
@@ -341,6 +349,22 @@ final class PageDocument
         }
 
         return $result;
+    }
+
+    private static function normalizeAspect(mixed $value): ?string
+    {
+        $aspect = trim(self::stringValue($value));
+
+        return preg_match('/^\d{1,2}\s*\/\s*\d{1,2}$/', $aspect) === 1 ? $aspect : null;
+    }
+
+    private static function normalizeScale(mixed $value): ?int
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        return max(10, min(100, (int) round((float) $value)));
     }
 
     private static function normalizeScalar(mixed $value): mixed

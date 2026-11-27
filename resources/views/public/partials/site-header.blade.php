@@ -17,8 +17,9 @@
         </div>
     </div>
     <div class="site-shell site-header__inner">
-        <a class="brand" href="{{ url('/') }}" aria-label="Southern University (IMBL) — на главную">
-            <span class="brand__mark" aria-hidden="true">ЮУ</span>
+        <a class="brand" href="{{ url('/') }}" aria-label="Southern University (IMBL) - на главную">
+            <img class="brand__mark" src="{{ asset('images/branding/university-logo.svg') }}"
+                 alt="" width="46" height="28">
             <span class="brand__text">
                 <span class="brand__title">SOUTHERN UNIVERSITY (IMBL)</span>
                 <span class="brand__subtitle">ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>

@@ -19,7 +19,7 @@ final class StoreUserRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:120'],
             'login' => ['required', 'string', 'max:120', Rule::unique('users', 'email')->ignore($this->route('user'))],
-            'role' => ['required', 'string', Rule::in([UserRole::Admin->value])],
+            'role' => ['sometimes', 'string', Rule::in([UserRole::Admin->value])],
         ];
     }
 }

@@ -7,7 +7,7 @@
             : url('/catalog'));
     $pageTitle = ! empty($seo['title']) && is_string($seo['title'])
         ? $seo['title']
-        : 'QR-space — цифровые страницы Southern University (IMBL)';
+        : 'QR-space - цифровые страницы Southern University (IMBL)';
     $pageDescription = ! empty($seo['description']) && is_string($seo['description'])
         ? $seo['description']
         : 'Каталог публичных страниц Южного университета (ИУБиП): QR-коды, описания и актуальная информация.';
@@ -22,6 +22,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0A4093">
+    <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
     <meta name="robots" content="{{ $noindex ? 'noindex,nofollow' : 'index,follow' }}">
@@ -45,27 +46,29 @@
             <div class="site-shell hero__grid">
                 <div class="hero__content">
                     <span class="eyebrow">ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>
-                    <h1 class="hero__title" id="hero-title">Страницы университета — всегда под рукой</h1>
+                    <span class="tag tag--hero">Самбекские высоты</span>
+                    <h1 class="hero__title" id="hero-title">Страницы университета - всегда под рукой</h1>
                     <p class="hero__lead">
                         Отсканируйте QR-код или найдите нужную страницу в каталоге. Коротко, официально и без лишнего шума.
                     </p>
                     <div class="hero__actions">
                         <a class="button button--primary" href="{{ $catalogUrl }}">Перейти в каталог</a>
                         <a class="button button--secondary" href="#how-it-works">Как это работает</a>
+                        <a class="button button--quiet" href="{{ route('admin.login') }}">Вход для администрации</a>
                     </div>
+                    <p class="hero__aside">Официальные страницы и QR-коды - в одном каталоге без лишнего шума.</p>
                 </div>
-
-                <div class="hero__art" aria-hidden="true">
-                    <span class="hero__art-label">Постоянный QR-код страницы</span>
-                    <div class="hero__qr">
-                        @foreach (range(1, 25) as $cell)
-                            <span></span>
-                        @endforeach
+                <div class="hero__visual" aria-hidden="true">
+                    <div class="hero__panel">
+                        <span class="hero__panel-kicker">ПУБЛИЧНАЯ СТРАНИЦА</span>
+                        <span class="hero__panel-title"></span>
+                        <span class="hero__panel-line"></span>
+                        <span class="hero__panel-line hero__panel-line--short"></span>
+                        <span class="hero__panel-pills"><i></i><i></i><i></i></span>
+                        <span class="hero__panel-metric"><strong>24/7</strong><small>доступно по ссылке</small></span>
                     </div>
-                    <div class="hero__art-footer">
-                        <span>/q/{token}</span>
-                        <span>→ /p/{public_id}</span>
-                    </div>
+                    <span class="hero__badge hero__badge--top">Актуально</span>
+                    <span class="hero__badge hero__badge--bottom">Официально</span>
                 </div>
             </div>
         </section>
@@ -93,29 +96,11 @@
             </div>
         </section>
 
-        @if ($categories->isNotEmpty())
-            <section class="section section--tint" aria-labelledby="categories-title">
-                <div class="site-shell">
-                    <div class="section__head">
-                        <h2 class="section__title" id="categories-title">Категории</h2>
-                        <p class="section__lead">Выберите раздел, чтобы увидеть страницы по теме.</p>
-                    </div>
-                    <div class="chips">
-                        @foreach ($categories as $category)
-                            <a class="chip" href="{{ $catalogUrl }}?category={{ rawurlencode($category->slug) }}">
-                                {{ $category->name }}
-                            </a>
-                        @endforeach
-                    </div>
-                </div>
-            </section>
-        @endif
-
         <section class="section" aria-labelledby="featured-title">
             <div class="site-shell">
                 <div class="section__head">
                     <h2 class="section__title" id="featured-title">Рекомендуемые страницы</h2>
-                    <p class="section__lead">Материалы, которыми чаще всего делятся через QR-код.</p>
+                    <p class="section__lead">Последние опубликованные страницы каталога.</p>
                 </div>
 
                 @if ($featuredPages->isNotEmpty())
@@ -136,13 +121,6 @@
                                 @if ($page->description)
                                     <p class="page-card__description">{{ \Illuminate\Support\Str::limit((string) $page->description, 150) }}</p>
                                 @endif
-                                @if ($page->categories->isNotEmpty())
-                                    <div class="tag-row">
-                                        @foreach ($page->categories as $category)
-                                            <span class="tag">{{ $category->name }}</span>
-                                        @endforeach
-                                    </div>
-                                @endif
                                 <div class="page-card__footer">
                                     <a class="page-card__link" href="{{ $page->publicUrl() }}">Открыть страницу →</a>
                                     <a class="page-card__qr" href="{{ $page->qrImageUrl() }}" aria-label="QR-код страницы «{{ $page->title }}»" download="qr-{{ $page->public_id }}.png">QR-код</a>
@@ -154,7 +132,7 @@
                     <div class="empty-state">
                         <span class="empty-state__icon" aria-hidden="true">▦</span>
                         <h2>Пока нет рекомендуемых страниц</h2>
-                        <p>Загляните в каталог — там собраны все опубликованные материалы.</p>
+                        <p>Загляните в каталог - там собраны все опубликованные материалы.</p>
                         <a class="button button--secondary" href="{{ $catalogUrl }}">Открыть каталог</a>
                     </div>
                 @endif

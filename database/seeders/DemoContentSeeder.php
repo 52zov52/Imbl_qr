@@ -57,26 +57,29 @@ class DemoContentSeeder extends Seeder
             }
         }
 
-        $superAdmin = User::query()->firstOrCreate(['email' => 'superadmin@iubip.local'], [
-            'name' => 'Главный администратор',
-            'display_name' => 'Главный администратор',
-            'password' => Hash::make('SuperAdmin!2026'),
-            'role' => UserRole::SuperAdmin,
-            'must_change_password' => true,
-        ]);
-        $superAdmin->role = UserRole::SuperAdmin;
-        $superAdmin->blocked_at = null;
-        $superAdmin->save();
+        // Known demo passwords must never create admin accounts in production.
+        if (app()->environment(['local', 'testing'])) {
+            $superAdmin = User::query()->firstOrCreate(['email' => 'superadmin@iubip.local'], [
+                'name' => 'Главный администратор',
+                'display_name' => 'Главный администратор',
+                'password' => Hash::make('SuperAdmin!2026'),
+                'role' => UserRole::SuperAdmin,
+                'must_change_password' => true,
+            ]);
+            $superAdmin->role = UserRole::SuperAdmin;
+            $superAdmin->blocked_at = null;
+            $superAdmin->save();
 
-        $admin = User::query()->firstOrCreate(['email' => 'admin@iubip.local'], [
-            'name' => 'Администратор',
-            'display_name' => 'Администратор',
-            'password' => Hash::make('AdminDemo!2026'),
-            'role' => UserRole::Admin,
-            'must_change_password' => true,
-        ]);
-        $admin->role = UserRole::Admin;
-        $admin->blocked_at = null;
-        $admin->save();
+            $admin = User::query()->firstOrCreate(['email' => 'admin@iubip.local'], [
+                'name' => 'Администратор',
+                'display_name' => 'Администратор',
+                'password' => Hash::make('AdminDemo!2026'),
+                'role' => UserRole::Admin,
+                'must_change_password' => true,
+            ]);
+            $admin->role = UserRole::Admin;
+            $admin->blocked_at = null;
+            $admin->save();
+        }
     }
 }

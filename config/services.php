@@ -1,5 +1,12 @@
 <?php
 
+$qrLogoPath = (string) env('QR_LOGO_PATH', 'images/branding/university-logo.png');
+
+// The old default path is kept working for local .env files that still use it.
+if ($qrLogoPath === 'branding/university-logo.png') {
+    $qrLogoPath = 'images/branding/university-logo.png';
+}
+
 return [
 
     /*
@@ -36,7 +43,7 @@ return [
     ],
 
     'qr' => [
-        'logo_path' => env('QR_LOGO_PATH', 'branding/university-logo.png'),
+        'logo_path' => $qrLogoPath,
     ],
 
     'media' => [

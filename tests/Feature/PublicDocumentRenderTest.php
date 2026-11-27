@@ -170,6 +170,57 @@ final class PublicDocumentRenderTest extends TestCase
         }
     }
 
+    public function test_video_aspect_ratio_is_rendered_and_invalid_values_are_ignored(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'video',
+            'props' => [
+                'src' => '/storage/video/lecture.mp4',
+                'provider' => 'local',
+                'aspect' => '4/3',
+            ],
+        ]);
+
+        $this->assertStringContainsString('style="--video-aspect:4/3"', $html);
+
+        $invalid = $this->renderNode([
+            'type' => 'video',
+            'props' => [
+                'src' => '/storage/video/lecture.mp4',
+                'provider' => 'local',
+                'aspect' => 'javascript:alert(1)',
+            ],
+        ]);
+
+        $this->assertStringNotContainsString('--video-aspect', $invalid);
+    }
+
+    public function test_media_scale_controls_width_of_images_and_videos(): void
+    {
+        foreach (['image', 'video', 'gallery'] as $type) {
+            $props = $type === 'image'
+                ? ['src' => '/storage/campus.png', 'scale' => 50]
+                : ($type === 'video'
+                    ? ['src' => '/storage/video/lecture.mp4', 'provider' => 'local', 'scale' => 50]
+                    : ['items' => [['src' => '/storage/campus.png']], 'scale' => 50]);
+
+            $html = $this->renderNode(['type' => $type, 'props' => $props]);
+
+            $this->assertStringContainsString('width:50%', $html, $type);
+        }
+
+        $invalid = $this->renderNode([
+            'type' => 'video',
+            'props' => [
+                'src' => '/storage/video/lecture.mp4',
+                'provider' => 'local',
+                'scale' => 'javascript:alert(1)',
+            ],
+        ]);
+
+        $this->assertStringNotContainsString('width:javascript', $invalid);
+    }
+
     public function test_embed_uses_allowlisted_watch_urls_while_local_media_stays_local(): void
     {
         $embed = $this->renderNode([
@@ -189,7 +240,7 @@ final class PublicDocumentRenderTest extends TestCase
         }
     }
 
-    public function test_image_uses_style_object_fit_and_named_variants_in_srcset(): void
+    public function test_image_prop_fit_takes_priority_over_style_object_fit(): void
     {
         $html = $this->renderNode([
             'type' => 'image',
@@ -208,14 +259,100 @@ final class PublicDocumentRenderTest extends TestCase
             'styles' => ['objectFit' => 'contain'],
         ]);
 
-        $this->assertMatchesRegularExpression('/<img[^>]*style="[^"]*object-fit:contain/s', $html);
-        $this->assertStringContainsString('node__image--contain', $html);
+        $this->assertMatchesRegularExpression('/<img[^>]*style="[^"]*object-fit:cover/s', $html);
+        $this->assertStringContainsString('node__image--cover', $html);
         $this->assertStringContainsString('/storage/thumb.webp 320w', $html);
         $this->assertStringContainsString('/storage/sm.webp 640w', $html);
         $this->assertStringContainsString('/storage/md.webp 1024w', $html);
         $this->assertStringContainsString('/storage/lg.webp 1600w', $html);
         $this->assertStringContainsString('/storage/2x.webp 2x', $html);
         $this->assertStringContainsString('sizes="', $html);
+    }
+
+    public function test_image_style_object_fit_is_used_when_prop_fit_is_absent(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'image',
+            'props' => ['src' => '/storage/campus.png', 'alt' => 'Корпус'],
+            'styles' => ['objectFit' => 'contain'],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<img[^>]*style="[^"]*object-fit:contain/s', $html);
+        $this->assertStringContainsString('node__image--contain', $html);
+    }
+
+    public function test_slider_prefers_items_and_uses_slides_only_as_a_fallback(): void
+    {
+        $withItems = $this->renderNode([
+            'type' => 'slider',
+            'props' => [
+                'items' => [['src' => '/storage/primary.webp', 'alt' => 'Основной слайд']],
+                'slides' => [['src' => '/storage/legacy.webp', 'alt' => 'Старый слайд']],
+            ],
+        ]);
+
+        $this->assertStringContainsString('/storage/primary.webp', $withItems);
+        $this->assertStringNotContainsString('/storage/legacy.webp', $withItems);
+
+        $withFallback = $this->renderNode([
+            'type' => 'slider',
+            'props' => [
+                'items' => [],
+                'slides' => [['src' => '/storage/legacy.webp', 'alt' => 'Старый слайд']],
+            ],
+        ]);
+
+        $this->assertStringContainsString('/storage/legacy.webp', $withFallback);
+    }
+
+    public function test_image_href_wraps_the_rendered_image_in_a_link(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'image',
+            'props' => [
+                'src' => '/storage/campus.png',
+                'alt' => 'Корпус',
+                'href' => 'https://example.org/campus',
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<figure[^>]*>\s*<a href="https:\/\/example\.org\/campus">\s*<img/s', $html);
+    }
+
+    public function test_image_loading_setting_controls_eager_and_lazy_attributes(): void
+    {
+        $eager = $this->renderNode([
+            'type' => 'image',
+            'props' => ['src' => '/storage/campus.png', 'alt' => 'Корпус', 'loading' => 'eager'],
+        ]);
+        $this->assertStringContainsString('loading="eager"', $eager);
+        $this->assertStringContainsString('fetchpriority="high"', $eager);
+
+        $lazy = $this->renderNode([
+            'type' => 'image',
+            'props' => ['src' => '/storage/campus.png', 'alt' => 'Корпус', 'loading' => 'lazy'],
+        ]);
+        $this->assertStringContainsString('loading="lazy"', $lazy);
+        $this->assertStringNotContainsString('fetchpriority=', $lazy);
+    }
+
+    public function test_image_explicit_dimensions_are_applied_to_the_rendered_image(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'image',
+            'props' => [
+                'src' => '/storage/campus.png',
+                'alt' => 'Корпус',
+                'width' => 640,
+                'height' => 420,
+            ],
+        ]);
+
+        $this->assertStringContainsString('width="640"', $html);
+        $this->assertStringContainsString('height="420"', $html);
+        $this->assertMatchesRegularExpression('/style="[^"]*width:\s*640px[^"]*"/', $html);
+        $this->assertMatchesRegularExpression('/style="[^"]*height:\s*420px[^"]*"/', $html);
+        $this->assertStringContainsString('max-width:100%', $html);
     }
 
     public function test_image_renders_fractional_dpr_variants_in_srcset(): void
@@ -495,6 +632,19 @@ final class PublicDocumentRenderTest extends TestCase
         $this->assertStringNotContainsString('javascript:', $html);
         $this->assertStringNotContainsString('<script', $html);
         $this->assertStringNotContainsString('onerror=', $html);
+    }
+
+    public function test_button_without_a_safe_url_is_a_disabled_element_not_a_dead_control(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'button',
+            'props' => ['label' => 'Кнопка без адреса', 'href' => 'javascript:alert(1)'],
+        ]);
+
+        $this->assertStringNotContainsString('<button', $html);
+        $this->assertStringNotContainsString('javascript:', $html);
+        $this->assertStringContainsString('aria-disabled="true"', $html);
+        $this->assertMatchesRegularExpression('/<span[^>]+aria-disabled="true"[^>]*>[^<]*Кнопка без адреса/s', $html);
     }
 
     /**

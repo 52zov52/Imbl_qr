@@ -169,9 +169,16 @@
         };
     };
 
-    $loadAttributes = function () use ($renderState): array {
+    $loadingPreference = strtolower(trim((string) ($props['loading'] ?? '')));
+    $loadAttributes = function () use ($renderState, $loadingPreference): array {
         $isFirst = $renderState->imageCount === 0;
         $renderState->imageCount++;
+
+        if ($loadingPreference === 'eager' || $loadingPreference === 'lazy') {
+            return $loadingPreference === 'eager'
+                ? ['loading' => 'eager', 'fetchpriority' => 'high']
+                : ['loading' => 'lazy'];
+        }
 
         return $isFirst
             ? ['loading' => 'eager', 'fetchpriority' => 'high']
@@ -179,7 +186,7 @@
     };
 
     $fit = 'cover';
-    foreach ([$styles['objectFit'] ?? null, $props['fit'] ?? null] as $candidate) {
+    foreach ([$props['fit'] ?? null, $styles['objectFit'] ?? null] as $candidate) {
         $candidateFit = strtolower(trim(is_string($candidate) ? $candidate : ''));
         if (in_array($candidateFit, ['contain', 'cover', 'fill', 'none', 'scale-down'], true)) {
             $fit = $candidateFit;
@@ -188,6 +195,11 @@
     }
 
     $radius = max(0, min(64, (int) ($props['radius'] ?? 0)));
+    $scaleCandidate = $props['scale'] ?? null;
+    $mediaScale = is_numeric($scaleCandidate)
+        ? max(10, min(100, (int) round((float) $scaleCandidate)))
+        : null;
+    $mediaScaleStyle = $mediaScale !== null ? 'width:'.$mediaScale.'%' : '';
     $sizesAttribute = ($type === 'gallery' || $type === 'slider')
         ? '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw'
         : '(max-width: 639px) 100vw, 720px';
@@ -302,9 +314,13 @@
                     $imageHeight = isset($props['height']) && is_numeric($props['height']) ? max(1, min(4000, (int) $props['height'])) : null;
                     $imageHref = $cleanUrl($props['href'] ?? null);
                     $load = $loadAttributes();
-                    $imageStyle = 'object-fit:'.$fit.($radius > 0 ? ';border-radius:'.$radius.'px' : '');
+                    $imageStyle = 'object-fit:'.$fit
+                        .($radius > 0 ? ';border-radius:'.$radius.'px' : '')
+                        .($imageWidth !== null ? ';width:'.$imageWidth.'px' : '')
+                        .($imageHeight !== null ? ';height:'.$imageHeight.'px' : '')
+                        .';max-width:100%';
                 @endphp
-                <figure class="node__image node__image--{{ $fit }}">
+                <figure class="node__image node__image--{{ $fit }}"@if ($mediaScaleStyle !== '') style="{{ $mediaScaleStyle }}"@endif>
                     @if ($imageHref !== null)
                         <a href="{{ $imageHref }}">
                     @endif
@@ -335,9 +351,14 @@
                 $galleryColumns = isset($props['columns']) && is_numeric($props['columns'])
                     ? max(1, min(6, (int) $props['columns']))
                     : null;
-                $galleryStyle = $galleryColumns !== null && $type !== 'slider'
-                    ? 'grid-template-columns:repeat('.$galleryColumns.',minmax(0,1fr))'
-                    : '';
+                $galleryStyleParts = [];
+                if ($mediaScaleStyle !== '') {
+                    $galleryStyleParts[] = $mediaScaleStyle;
+                }
+                if ($galleryColumns !== null && $type !== 'slider') {
+                    $galleryStyleParts[] = 'grid-template-columns:repeat('.$galleryColumns.',minmax(0,1fr))';
+                }
+                $galleryStyle = implode(';', $galleryStyleParts);
             @endphp
             @if ($galleryItems !== [])
                 <div class="node__gallery @if ($type === 'slider') node__slider @endif"
@@ -410,6 +431,10 @@
 
                 $poster = $cleanUrl($props['poster'] ?? null);
                 $mediaTitle = ! empty($props['title']) && is_string($props['title']) ? $props['title'] : 'Видео';
+                $aspectCandidate = trim(is_string($props['aspect'] ?? null) ? $props['aspect'] : '');
+                $videoAspect = preg_match('/^\d{1,2}\s*\/\s*\d{1,2}$/', $aspectCandidate) === 1
+                    ? preg_replace('/\s+/', '', $aspectCandidate)
+                    : null;
                 $videoSources = [];
                 if ($localVideoSrc !== null) {
                     $seenSources = [];
@@ -436,7 +461,17 @@
                 }
             @endphp
             @if ($videoEmbedUrl !== null || $localVideoSrc !== null)
-                <div class="node__video">
+                @php
+                    $videoStyleParts = [];
+                    if ($videoAspect !== null) {
+                        $videoStyleParts[] = '--video-aspect:'.$videoAspect;
+                    }
+                    if ($mediaScaleStyle !== '') {
+                        $videoStyleParts[] = $mediaScaleStyle;
+                    }
+                    $videoStyle = implode(';', $videoStyleParts);
+                @endphp
+                <div class="node__video"@if ($videoStyle !== '') style="{{ $videoStyle }}"@endif>
                     @if ($videoEmbedUrl !== null)
                         <iframe src="{{ $videoEmbedUrl }}"
                                 title="{{ $mediaTitle }}"
@@ -518,7 +553,10 @@
                         {{ $buttonLabel }}
                     </a>
                 @else
-                    <button class="button button--{{ $variant }}" type="button">{{ $buttonLabel }}</button>
+                    <span class="button button--{{ $variant }} node__button node__button--disabled" aria-disabled="true">
+                        @if (! empty($props['icon']) && is_string($props['icon']))<span aria-hidden="true">{{ $props['icon'] }}</span>@endif
+                        {{ $buttonLabel }}
+                    </span>
                 @endif
             </div>
         @elseif ($type === 'card')

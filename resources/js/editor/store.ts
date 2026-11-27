@@ -18,13 +18,16 @@ import {
     type StyleValue,
 } from './types';
 
-export interface NodePatch {
-    props?: Record<string, unknown | undefined>;
-    styles?: Record<string, StyleValue | undefined>;
-    responsive?: Partial<Record<Breakpoint, Record<string, StyleValue | undefined>>>;
+export interface CoalesceMeta {
     /** Consecutive edits of the same field become one history entry. */
     coalesceKey?: string;
     coalesceAt?: number;
+}
+
+export interface NodePatch extends CoalesceMeta {
+    props?: Record<string, unknown | undefined>;
+    styles?: Record<string, StyleValue | undefined>;
+    responsive?: Partial<Record<Breakpoint, Record<string, StyleValue | undefined>>>;
 }
 
 export interface EditorState {
@@ -49,11 +52,11 @@ export type EditorAction =
     | { type: 'MOVE_NODE'; id: string; parentId: string; index: number }
     | { type: 'TOGGLE_VISIBLE'; id: string }
     | { type: 'TOGGLE_LOCK'; id: string }
-    | { type: 'RENAME'; id: string; name: string }
+    | ({ type: 'RENAME'; id: string; name: string } & CoalesceMeta)
     | { type: 'SET_MODE'; mode: PageDocument['mode'] }
-    | { type: 'SET_BACKGROUND'; patch: Partial<PageBackground> }
-    | { type: 'SET_CANVAS'; patch: Partial<PageCanvas> }
-    | { type: 'SET_SEO'; patch: Partial<PageSeo> }
+    | ({ type: 'SET_BACKGROUND'; patch: Partial<PageBackground> } & CoalesceMeta)
+    | ({ type: 'SET_CANVAS'; patch: Partial<PageCanvas> } & CoalesceMeta)
+    | ({ type: 'SET_SEO'; patch: Partial<PageSeo> } & CoalesceMeta)
     | { type: 'SET_DEVICE'; device: Device }
     | { type: 'SET_ZOOM'; zoom: number }
     | { type: 'LOAD_DOCUMENT'; document: PageDocument }
@@ -331,6 +334,24 @@ export function createInitialState(document: PageDocument): EditorState {
     };
 }
 
+function coalesceFor(meta: CoalesceMeta): { key: string; at: number } | undefined {
+    return meta.coalesceKey !== undefined
+        ? { key: meta.coalesceKey, at: meta.coalesceAt ?? 0 }
+        : undefined;
+}
+
+/** History metadata is never part of the saved document. */
+function stripCoalesceMeta<T extends object>(patch: T | undefined): T | undefined {
+    if (!patch) {
+        return patch;
+    }
+    const clean = { ...patch } as T & Record<string, unknown>;
+    delete clean.coalesceKey;
+    delete clean.coalesceAt;
+
+    return clean;
+}
+
 function withDocument(
     state: EditorState,
     document: PageDocument,
@@ -361,7 +382,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
     switch (action.type) {
         case 'SELECT':
-            return state.selectedId === action.id
+            return state.selectedId === action.id || findNode(document, action.id) === null
                 ? state
                 : { ...state, selectedId: action.id, lastCoalesceKey: null, lastCoalesceAt: 0 };
 
@@ -370,8 +391,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             if (!target || target.locked) {
                 return state;
             }
+            const cleanProps = stripCoalesceMeta(action.patch.props);
+            const cleanStyles = stripCoalesceMeta(action.patch.styles);
             for (const key of LIST_PROP_KEYS) {
-                const value = action.patch.props?.[key];
+                const value = cleanProps?.[key];
                 if (Array.isArray(value) && value.length > MAX_LIST_ITEMS) {
                     return withError(state, `Можно добавить не более ${MAX_LIST_ITEMS} элементов в список.`);
                 }
@@ -380,14 +403,14 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
                 const responsive = { ...node.responsive };
                 if (action.patch.responsive) {
                     for (const [breakpoint, values] of Object.entries(action.patch.responsive)) {
-                        responsive[breakpoint as Breakpoint] = applyValues(responsive[breakpoint as Breakpoint] ?? {}, values);
+                        responsive[breakpoint as Breakpoint] = applyValues(responsive[breakpoint as Breakpoint] ?? {}, stripCoalesceMeta(values));
                     }
                 }
 
                 return {
                     ...node,
-                    props: applyValues(node.props, action.patch.props),
-                    styles: applyValues(node.styles, action.patch.styles),
+                    props: applyValues(node.props, cleanProps),
+                    styles: applyValues(node.styles, cleanStyles),
                     responsive,
                 };
             });
@@ -496,26 +519,44 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
         case 'RENAME': {
             const target = findNode(document, action.id);
-            if (!target || target.locked) {
+            if (!target || target.locked || target.name === action.name.trim()) {
                 return state;
             }
-            const name = action.name.slice(0, 120);
+            const name = action.name.trim().slice(0, 120);
             const nodes = updateInTree(document.nodes, action.id, (node) => ({ ...node, name }));
+            const coalesce = action.coalesceKey !== undefined
+                ? { key: `${action.id}:${action.coalesceKey}`, at: action.coalesceAt ?? 0 }
+                : undefined;
 
-            return withDocument(state, { ...document, nodes });
+            return withDocument(state, { ...document, nodes }, undefined, coalesce);
         }
 
         case 'SET_MODE':
             return action.mode === document.mode ? state : withDocument(state, { ...document, mode: action.mode });
 
         case 'SET_BACKGROUND':
-            return withDocument(state, { ...document, background: { ...document.background, ...action.patch } as PageBackground });
+            return withDocument(
+                state,
+                { ...document, background: { ...document.background, ...stripCoalesceMeta(action.patch) } as PageBackground },
+                undefined,
+                coalesceFor(action),
+            );
 
         case 'SET_CANVAS':
-            return withDocument(state, { ...document, canvas: { ...document.canvas, ...action.patch } as PageCanvas });
+            return withDocument(
+                state,
+                { ...document, canvas: { ...document.canvas, ...stripCoalesceMeta(action.patch) } as PageCanvas },
+                undefined,
+                coalesceFor(action),
+            );
 
         case 'SET_SEO':
-            return withDocument(state, { ...document, seo: { ...document.seo, ...action.patch } as PageSeo });
+            return withDocument(
+                state,
+                { ...document, seo: { ...document.seo, ...stripCoalesceMeta(action.patch) } as PageSeo },
+                undefined,
+                coalesceFor(action),
+            );
 
         case 'SET_DEVICE':
             return state.device === action.device ? state : { ...state, device: action.device, lastCoalesceKey: null };
@@ -539,8 +580,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
             return {
                 ...state,
                 document: action.document,
+                selectedId: findNode(action.document, state.selectedId) ? state.selectedId : rootNode(action.document).id,
                 dirty: false,
                 error: null,
+                past: [],
+                future: [],
                 lastCoalesceKey: null,
                 lastCoalesceAt: 0,
             };

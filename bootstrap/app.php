@@ -29,10 +29,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->validateCsrfTokens(except: [
-            'admin/api/*',
+            'api/v1/admin/*',
         ]);
 
         $middleware->redirectGuestsTo(static fn (): string => route('admin.login'));
+        $middleware->redirectUsersTo(static fn (): string => route('admin.dashboard'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

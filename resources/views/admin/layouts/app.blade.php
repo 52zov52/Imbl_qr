@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0A4093">
+    <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <meta name="robots" content="noindex,nofollow">
     <title>@yield('title', 'Админка') — QR-space</title>
     @fonts

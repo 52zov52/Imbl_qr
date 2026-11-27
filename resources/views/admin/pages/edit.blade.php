@@ -54,6 +54,7 @@
                                 <input type="checkbox" name="is_demo" value="1" @checked(old('is_demo', $page->is_demo))>
                                 Демонстрационная страница
                             </label>
+                            <input type="hidden" name="indexable" value="0">
                             <label class="check">
                                 <input type="checkbox" name="indexable" value="1" @checked(old('indexable', $page->indexable))>
                                 Разрешить индексацию поисковыми системами

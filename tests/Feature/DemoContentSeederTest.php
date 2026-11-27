@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
 use App\Models\PageTemplate;
+use App\Models\Tag;
 use App\Support\PageDocument;
 use App\Support\PageTemplateDesigns;
 use Database\Seeders\DemoContentSeeder;
@@ -70,5 +72,23 @@ final class DemoContentSeederTest extends TestCase
         $this->assertFalse((bool) $fresh->is_system);
         $this->assertFalse((bool) $fresh->is_active);
         $this->assertSame(5, PageTemplate::query()->where('is_system', true)->count());
+    }
+
+    public function test_seeding_outside_local_and_testing_does_not_create_demo_admins(): void
+    {
+        $originalEnvironment = app()->environment();
+        app()->detectEnvironment(fn () => 'production');
+
+        try {
+            (new DemoContentSeeder)->run();
+
+            $this->assertDatabaseMissing('users', ['email' => 'superadmin@iubip.local']);
+            $this->assertDatabaseMissing('users', ['email' => 'admin@iubip.local']);
+            $this->assertSame(4, Category::query()->count());
+            $this->assertSame(4, Tag::query()->count());
+            $this->assertSame(6, PageTemplate::query()->where('is_system', true)->count());
+        } finally {
+            app()->detectEnvironment(fn () => $originalEnvironment);
+        }
     }
 }

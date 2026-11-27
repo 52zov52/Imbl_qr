@@ -14,7 +14,7 @@ QR-коды печатаются на физических носителях. �
 - QR всегда кодирует постоянный URL `URL::to('/q/'.$qr_token)` — никогда `/p/{public_id}`.
 - `GET /q/{token}` вызывает `AnalyticsService::recordScan()`, пишет `qr_scans`, инкрементит `pages.scans_count` и отвечает **`302`** на `/p/{public_id}`.
 - `GET /p/{public_id}` отдельно вызывает `recordView()` и пишет `page_views` с `is_qr=true`.
-- Внешний вид QR (цвет, логотип, размер, caption, correction) редактируем; `token`/`target_url` — нет.
+- Внешний вид QR (цвет, логотип, размер, caption, correction) редактируем; `token`/`target_url` — нет. Админские точки — только `/admin/pages/{page}/qr` и `/admin/pages/{page}/qr/{format}`; отдельного `/admin/qr/{qrCode}.{png,svg,pdf}` нет.
 - Дублирование страницы создаёт новую страницу с новыми идентификаторами.
 - Для `unpublished/deactivated/archived` коды остаются валидными, но показывают нейтральную заглушку; `301` не используется.
 

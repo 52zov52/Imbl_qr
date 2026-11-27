@@ -6,7 +6,8 @@
         <summary class="admin-nav__toggle">Меню раздела</summary>
         <div class="admin-nav__body">
             <a class="admin-nav__brand" href="{{ route('admin.dashboard') }}">
-                <span class="admin-nav__mark" aria-hidden="true">QR</span>
+                <img class="admin-nav__mark" src="{{ asset('images/branding/university-logo.svg') }}"
+                     alt="" width="38" height="24">
                 <span class="admin-nav__brand-text">
                     <strong>QR-space</strong>
                     <span>Админская панель</span>

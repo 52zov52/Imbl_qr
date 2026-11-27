@@ -161,7 +161,8 @@ export function LayersPanel({
         }
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
-            if (canEdit && !node.locked && node.id !== root.id) {
+            const parent = row.parentId === null ? null : findNode(document, row.parentId);
+            if (canEdit && !node.locked && node.id !== root.id && parent && !parent.locked) {
                 onDelete(node.id);
             }
         }
@@ -190,7 +191,8 @@ export function LayersPanel({
     };
 
     const handleDragOver = (event: ReactDragEvent<HTMLDivElement>, node: PageNode): void => {
-        if (!draggingId || draggingId === node.id || isDescendant(document, draggingId, node.id)) {
+        const parent = findParent(document, node.id);
+        if (!draggingId || draggingId === node.id || isDescendant(document, draggingId, node.id) || parent?.locked) {
             return;
         }
         event.preventDefault();
@@ -233,6 +235,25 @@ export function LayersPanel({
         const isRenaming = renamingId === node.id;
         const isDropTarget = dropTarget?.id === node.id;
         const childrenVisible = node.children.length > 0 && expanded[node.id];
+        const parent = parentId === null ? null : findNode(document, parentId);
+        const readOnlyReason = canEdit ? null : 'режим чтения';
+        const visibilityAction = node.visible ? 'Скрыть' : 'Показать';
+        const visibilityReason = readOnlyReason
+            ?? (isRoot ? 'корневой слой нельзя скрыть' : node.locked ? 'сначала разблокируйте слой' : null);
+        const visibilityTitle = visibilityReason === null
+            ? visibilityAction
+            : `${visibilityAction} недоступно: ${visibilityReason}`;
+        const visibilityAriaLabel = visibilityReason === null
+            ? `${visibilityAction} ${node.name}`
+            : `${visibilityAction} ${node.name} недоступно: ${visibilityReason}`;
+        const lockAction = node.locked ? 'Разблокировать' : 'Заблокировать';
+        const lockReason = readOnlyReason ?? (isRoot ? 'корневой слой нельзя заблокировать' : null);
+        const lockTitle = lockReason === null ? lockAction : `${lockAction} недоступно: ${lockReason}`;
+        const deleteReason = readOnlyReason
+            ?? (isRoot ? 'корневой слой нельзя удалить'
+                : node.locked ? 'слой заблокирован'
+                    : parent?.locked ? 'родительский слой заблокирован' : null);
+        const deleteTitle = deleteReason === null ? 'Удалить' : `Удалить недоступно: ${deleteReason}`;
 
         return (
             <li role="none" key={node.id}>
@@ -316,9 +337,9 @@ export function LayersPanel({
                         <button
                             type="button"
                             className="ed-tree__action"
-                            aria-label={`${node.visible ? 'Скрыть' : 'Показать'} ${node.name}`}
-                            title={node.visible ? 'Скрыть' : 'Показать'}
-                            disabled={!canEdit}
+                            aria-label={visibilityAriaLabel}
+                            title={visibilityTitle}
+                            disabled={visibilityReason !== null}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onToggleVisible(node.id);
@@ -329,9 +350,9 @@ export function LayersPanel({
                         <button
                             type="button"
                             className="ed-tree__action"
-                            aria-label={`${node.locked ? 'Разблокировать' : 'Заблокировать'} ${node.name}`}
-                            title={node.locked ? 'Разблокировать' : 'Заблокировать'}
-                            disabled={!canEdit || isRoot}
+                            aria-label={lockReason === null ? `${lockAction} ${node.name}` : `${lockAction} ${node.name} недоступно: ${lockReason}`}
+                            title={lockTitle}
+                            disabled={lockReason !== null}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onToggleLock(node.id);
@@ -342,9 +363,9 @@ export function LayersPanel({
                         <button
                             type="button"
                             className="ed-tree__action ed-tree__action--danger"
-                            aria-label={`Удалить ${node.name}`}
-                            title="Удалить"
-                            disabled={!canEdit || node.locked || isRoot}
+                            aria-label={deleteReason === null ? `Удалить ${node.name}` : `Удалить ${node.name} недоступно: ${deleteReason}`}
+                            title={deleteTitle}
+                            disabled={deleteReason !== null}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onDelete(node.id);

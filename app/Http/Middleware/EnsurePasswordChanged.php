@@ -13,6 +13,15 @@ final class EnsurePasswordChanged
     {
         $user = $request->user();
         if ($user?->must_change_password && ! $request->routeIs('admin.password.*', 'admin.logout')) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'error' => [
+                        'code' => 'PASSWORD_CHANGE_REQUIRED',
+                        'message' => 'Необходимо сменить пароль.',
+                    ],
+                ], 409);
+            }
+
             return redirect()->route('admin.password.edit');
         }
 

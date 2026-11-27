@@ -3,9 +3,7 @@
 namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
-use App\Models\Category;
 use App\Models\Page;
-use App\PageStatus;
 use Illuminate\View\View;
 
 final class HomeController extends Controller
@@ -14,16 +12,9 @@ final class HomeController extends Controller
     {
         $featuredPages = Page::query()
             ->catalogVisible()
-            ->with(['categories:id,name,slug,color', 'qrCode:id,page_id,token'])
+            ->with('qrCode:id,page_id,token')
             ->latest('published_at')
             ->limit(6)
-            ->get();
-
-        $categories = Category::query()
-            ->withCount(['pages' => function ($builder): void {
-                $builder->where('status', PageStatus::Published->value)->where('is_demo', false);
-            }])
-            ->orderBy('sort_order')
             ->get();
 
         $stats = [
@@ -34,7 +25,6 @@ final class HomeController extends Controller
 
         return view('public.home', [
             'featuredPages' => $featuredPages,
-            'categories' => $categories,
             'stats' => $stats,
         ]);
     }

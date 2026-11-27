@@ -1,6 +1,6 @@
 # TESTING — QR-space
 
-Журнал проверок обновлён **2026-11-26** по локальному окружению Windows / PHP 8.5.4 / Laravel 13.43.0 / SQLite. Статусы ниже отражают реально выполненные команды; проверки деплоя на Beget и production-нагрузки не выполнялись и остаются «не выполнено».
+Журнал проверок обновлён **2026-11-27** по локальному окружению Windows / PHP 8.5.4 / Laravel 13.43.0 / SQLite. Статусы ниже отражают реально выполненные команды; проверки деплоя на Beget и production-нагрузки не выполнялись и остаются «не выполнено».
 
 ## 1. Стек и организация
 
@@ -74,7 +74,7 @@ npm audit --omit=dev --json
 | TEST-19 | Editor browser smoke | встроенный браузер OpenCode | Добавление блока, autosave/save, publish, публичный рендер | выполнено ✅ | 2026-11-23 | §6.3 |
 | TEST-20 | Accessibility smoke | accessibility tree + skip-link/ARIA в браузере | Имена элементов, skip-link, aria-pressed; axe не запускался | частично ⚠️ | 2026-11-23 | §6.2; axe/lighthouse — не выполнено |
 | TEST-21 | Load smoke | Node fetch, 100 запросов, concurrency 5 | `/p` p95 в согласованном лимите, без 5xx | выполнено ✅ (dev) | 2026-11-23 | §7; production-лимит не согласовывался |
-| TEST-22 | Dependency audit | `composer audit`, `npm audit --omit=dev` | Нет unfixed high/critical | выполнено ✅ | 2026-11-23 | §8.1 |
+| TEST-22 | Dependency audit | `composer update symfony/http-kernel symfony/mailer symfony/routing -W`, `composer audit --format=json`, `npm audit --audit-level=low` | 6 Symfony-пакетов обновлено до v8.1.12; `"advisories": []`, exit 0; npm: 0 уязвимостей | выполнено ✅ | 2026-11-27 | §8.1 |
 | TEST-23 | Beget deploy smoke | — | `about`/`route:list`/`migrate:status` + `/q`,`/p` на хостинге | не выполнено | — | деплой не выполнялся |
 | TEST-24 | Публичный доступ к media | `php artisan storage:link` + `Invoke-WebRequest /storage/media/...jpg` | symlink создан, файл отдаётся с `200 image/jpeg` | выполнено ✅ | 2026-11-26 | §5.6 |
 | TEST-25 | QR черновика в предпросмотре | feature `test_qr_image_is_available_for_draft_preview_without_recording_a_scan` + browser `/admin/pages/3/preview` | PNG 200, `760x760`, `qr_scans=0`, console errors 0 | выполнено ✅ | 2026-11-26 | §5.2.1, §6.6 |
@@ -85,6 +85,20 @@ npm audit --omit=dev --json
 | TEST-30 | Живой аудит всех блоков | browser `/admin/pages/4/editor` + `/p/vz3dmvq7d0` | 22 типа блоков, image/gallery/slider/audio/document/video/map/embed, history, responsive, save/publish; console errors 0 (кроме стороннего YouTube) | выполнено ✅ | 2026-11-26 | §6.7 |
 | TEST-31 | Итоговый полный набор | `php artisan test --compact`, `npm run typecheck`, `npm run build`, `vendor/bin/pint --dirty --format agent` | 224 tests/1387 assertions; TS 0 ошибок; Vite 29 modules; Pint passed | выполнено ✅ | 2026-11-26 | §5.2.3, §5.5 |
 | TEST-32 | Финальный аудит-editor follow-up | RED→GREEN feature/unit + browser smoke + `git diff --check` | Нет сохранения/публикации без активной блокировки; версия в диалоге и API; media picker только совместимые типы; `git diff --check` пусто | выполнено ✅ | 2026-11-26 | §5.2.3, §6.8 |
+| TEST-33 | Статический и PHP-контроль после правок 2026-11-27 | `npm run typecheck`, `npm run build`, `vendor/bin/pint --dirty --format agent`, `php artisan test --compact`, `git diff --check` | TS 0 ошибок; Vite 30 modules; Pint passed; 231 tests / 1413 assertions; diff-check пусто. Хеши того прогона (`editor-n1q6QEde.js`, `editor-zZ1xyoUg.css`) устарели; актуальные для рабочего дерева — `admin-D6j20Sx-.css`, `public-BevwzLjc.css`, `editor-CD843owr.js`, `editor-CUAxub1B.css` (§5.5) | выполнено ✅ (архивный прогон) | 2026-11-27 | §5.2.4, §5.5 |
+| TEST-34 | Browser smoke правок редактора 2026-11-27 | встроенный браузер OpenCode, `/admin/pages/4/editor` + сетевые запросы | HTML санитизируется в превью, ключ варианта `1.5x` сохраняется и возвращается к `320`, PUT 200 без `coalesceKey`/`coalesceAt`, финальная перезагрузка — 0 console errors | выполнено ✅ | 2026-11-27 | §6.9 |
+| TEST-35 | Адаптив и фон страницы 2026-11-27 | `browse.emulate` + `browse.eval`, инспектор корневого слоя | `overflowCount=0` при 320/768/1024/1440; оверлей/размытие появляются только для image-фона и отражаются в DOM (`opacity 0.4`, `blur(4px)`), состояние возвращено к color | выполнено ✅ | 2026-11-27 | §6.9 |
+| TEST-36 | Статический и PHP-контроль после визуального пересмотра 2026-11-27 | `vendor/bin/pint --dirty --format agent`, `npm run typecheck`, `npm run build`, узкие тесты, `php artisan test --compact`, `git diff --check` | Pint passed; TS 0 ошибок; Vite 30 modules; узкие тесты 103/440; полный набор 237/1438; diff-check пусто. Хеши `admin-46qvUbOv.css` / `public-BS_XB8jR.css` относятся к предыдущей сборке; текущие — `admin-D6j20Sx-.css`, `public-BevwzLjc.css`, `editor-CD843owr.js`, `editor-CUAxub1B.css` (§5.5) | выполнено ✅ (архивный прогон) | 2026-11-27 | §5.2.5, §5.5 |
+| TEST-37 | Визуальный smoke, вход и масштабирование 2026-11-27 | встроенный браузер: `/`, `/p/vz3dmvq7d0`, `/admin/pages/4/edit`, `/admin/pages/4/editor`; guest `GET /admin/login` | Hero с синим градиентом и белым заголовком, техническая QR-схема удалена; ссылка «Вход для администрации» кликабельна при scrollY=0 и 500 и ведёт на `/admin`; у «Открыть редактор» и бренда белый текст на синем фоне; пресеты масштаба меняют ширину превью 258→129 px (50 %) и 90.3 px (35 %); поле «Пропорции видео» присутствует, iframe по умолчанию `16 / 9`; console errors 0 | выполнено ✅ | 2026-11-27 | §6.10 |
+| TEST-38 | Редирект аутентифицированного пользователя с логина | `test_authenticated_user_is_redirected_from_login_to_dashboard` + браузерный клик по ссылке входа | Guest `GET /admin/login` → 200 с формой; аутентифицированный `/admin/login` → `/admin`; клик по hero-ссылке приводит на `/admin` | выполнено ✅ | 2026-11-27 | §6.2, §6.10 |
+| TEST-39 | Deploy helper для Beget | `"C:\Program Files\Git\bin\bash.exe" -n deploy-beget.sh` + `BEGET_DRY_RUN=1 ... bash deploy-beget.sh` в режимах `remote` и `local` | Синтаксис корректен; оба dry-run завершились exit 0 и напечатали сборку ассетов, SSH/TAR, composer/migrate/storage:link/config:cache/view:cache; реальный деплой **не выполнялся** | выполнено ✅ (dry-run) | 2026-11-27 | §5.2.6 |
+| TEST-40 | Официальный логотип университета | RED→GREEN `test_home_uses_official_university_logo`, browser smoke `/`, `/admin/login`, HTTP `university-logo.svg`, `npm run build`, Pint, полный PHPUnit | RED: старый `ЮУ` и отсутствие SVG; GREEN: 238 tests/1442 assertions; SVG `200 image/svg+xml`, 4156 bytes; `naturalWidth=121`, `object-fit: contain`, console errors 0 | выполнено ✅ | 2026-11-27 | §5.2.7, §6.11 |
+| TEST-41 | Чистая установка без `.env`/SQLite | Изолированная копия дерева, `composer run setup --no-interaction` | `touch('database/database.sqlite')` выполнен, 11 миграций, npm 0 уязвимостей, Vite 30 modules, exit 0; `.env` и SQLite созданы | выполнено ✅ | 2026-11-27 | §5.2.8 |
+| TEST-42 | Демо-админы только в local/testing | `php artisan test --compact tests/Feature/DemoContentSeederTest.php` | 3 tests / 63 assertions; в `production` оба демо-аккаунта отсутствуют, категории/теги/дизайны сохраняются | выполнено ✅ | 2026-11-27 | §5.2.8 |
+| TEST-43 | Финальная узкая проверка правок | Pint, узкий PHPUnit, `route:list`, `bash -n`, `git diff --check` | Pint passed; 3 tests / 63 assertions; 65 маршрутов и актуальные QR/publish-пути; bash syntax exit 0; diff-check пусто | выполнено ✅ | 2026-11-27 | §5.2.9 |
+| TEST-44 | Реальный Beget-деплой, production-нагрузка и security audit | — | Нет сервера, отчётов и замеров; в §8.2 перечислены только локальные проверки | **не выполнено** | — | §9 |
+| TEST-45 | Финальная интеграция всех аудитов 2026-11-27 | `vendor/bin/pint --dirty --format agent`, `php artisan test --compact`, `npm run typecheck`, `npm run build`, `composer audit --format=json`, `npm audit --audit-level=low`, `git diff --check` | Pint passed; **268 tests / 1521 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. Финальные хеши: `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css` | выполнено ✅ | 2026-11-27 | §5.2.10, §5.5 |
+| TEST-46 | Финальный browser smoke после интеграции | встроенный браузер OpenCode: `/`, `/catalog`, `/p/2plw8cgnyr`, `/admin` + 8 админских экранов, `/q/{draft_token}`, `/q/{published_token}` | Все экраны отрисованы, console errors 0; QR черновика дал 302 в каталог с видимым warning «Страница временно недоступна. QR-код остаётся прежним.»; QR опубликованной страницы — 302 на `/p/...?src=qr` и отдельный рост `scans`; логотип SVG загружен (`naturalWidth=121`) | выполнено ✅ | 2026-11-27 | §6.12 |
 
 ## 5. Командные проверки
 
@@ -207,6 +221,294 @@ git diff --check
 (no output, exit 0)
 ```
 
+### 5.2.4 Повторный аудит параметров блоков (2026-11-27)
+
+```
+npm run typecheck
+> tsc --noEmit
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed.
+✓ built in 429ms
+public/build/assets/editor-n1q6QEde.js   369.06 kB │ gzip: 111.42 kB
+public/build/assets/editor-zZ1xyoUg.css   33.72 kB │ gzip: 6.88 kB
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+php artisan test --compact tests/Unit/PageDocumentTest.php
+{"tool":"phpunit","result":"passed","tests":31,"passed":31,"assertions":79,"duration_ms":35}
+
+php artisan test --compact tests/Feature/PublicDocumentRenderTest.php
+{"tool":"phpunit","result":"passed","tests":45,"passed":45,"assertions":286,"duration_ms":1426}
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":231,"passed":231,"assertions":1413,"duration_ms":5752}
+
+git diff --check
+(no output, exit 0)
+```
+
+Первый прогон сборки после последней правки TS показал `355ms`; финальный повторный прогон — `429ms` при тех же хешах ассетов. Изменения в frontend-рантайме противоречий с feature/unit-тестами не вносят; их поведение проверено в браузере (§6.9).
+
+### 5.2.5 Визуальный пересмотр и масштабирование медиа (2026-11-27)
+
+```
+npm run typecheck
+> tsc --noEmit
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed.
+✓ built in 360ms
+public/build/assets/admin-46qvUbOv.css            19.91 kB │ gzip:   4.68 kB
+public/build/assets/public-BS_XB8jR.css           26.91 kB │ gzip:   5.94 kB
+public/build/assets/editor-CD843owr.js           372.69 kB │ gzip: 112.42 kB
+public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+php artisan test --compact tests/Feature/AuthAndAccessTest.php tests/Feature/PublicDocumentRenderTest.php tests/Feature/PublicPageTest.php tests/Unit/PageDocumentTest.php
+{"tool":"phpunit","result":"passed","tests":103,"passed":103,"assertions":440,"duration_ms":1802}
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":237,"passed":237,"assertions":1438,"duration_ms":5803}
+
+git diff --check
+(no output, exit 0)
+```
+
+Предупреждение Vite про необязательный пакет `fontaine` сохраняется и не влияет на результат сборки. Предыдущие записи TEST-33/TEST-36 с хешами `editor-n1q6QEde.js`, `editor-zZ1xyoUg.css`, `public-CL5kIGRm.css` и `admin-D1izwxzv.css` относятся к более ранним сборкам и не описывают текущее состояние рабочего дерева.
+
+### 5.2.6 Deploy helper для Beget (2026-11-27)
+
+Добавлен `deploy-beget.sh`: сборка Vite локально, загрузка кода по SSH+TAR, обновление `public/build`, установка зависимостей Composer 2 на сервере, `migrate --force`, `storage:link`, `config:cache` и `view:cache`. `.env`, `node_modules`, `storage`, тесты и логи не загружаются.
+
+Системный `bash.exe` в этой среде — WSL-прокси без `/bin/bash`, поэтому первая попытка：`bash -n deploy-beget.sh` → `execvpe(/bin/bash) failed`, exit 1. Синтаксис проверен через Git Bash:
+
+```
+"C:\Program Files\Git\bin\bash.exe" -n deploy-beget.sh
+EXIT=0
+```
+
+Точный вывод dry-run в режиме `remote` (все переменные заданы в PowerShell, `ssh` не вызывался):
+
+```
+$env:BEGET_SSH_HOST = 'deploy@example.test'
+$env:BEGET_REMOTE_ROOT = '/home/deploy/qr-space'
+$env:BEGET_VENDOR_MODE = 'remote'
+$env:BEGET_DRY_RUN = '1'
+& 'C:\Program Files\Git\bin\bash.exe' deploy-beget.sh
+
+==> Параметры деплоя
+  server:      deploy@example.test
+  remote root: /home/deploy/qr-space
+  vendor:      remote
+  dry-run:     1
+[dry-run] пропущена проверка сервера (ssh не вызывается)
+
+==> Сборка ассетов локально
+[dry-run] npm ci --ignore-scripts
+[dry-run] npm run build
+
+==> Синхронизация кода
+[dry-run] tar --exclude=.git --exclude=.env --exclude=node_modules --exclude=storage --exclude=public_html --exclude=public/storage --exclude=tests --exclude=*.log --exclude=vendor -C /c/Users/Daniil/Desktop/QR-space . | ssh deploy@example.test tar -xf - -C /home/deploy/qr-space
+
+==> Синхронизация public/ с очисткой старых ассетов
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && rm -rf /home/deploy/qr-space/public/build && mkdir -p /home/deploy/qr-space/public/build
+[dry-run] tar --exclude=storage -C /c/Users/Daniil/Desktop/QR-space/public . | ssh deploy@example.test tar -xf - -C /home/deploy/qr-space/public
+
+==> Команды на сервере
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && composer2 install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan migrate --force
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan storage:link
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan config:cache && php artisan view:cache
+
+==> Деплой-команды выполнены
+Далее вручную: проверить /q и /p, cron schedule:run, первого Super Admin и записать результат в TESTING.md.
+route:cache не включаем, пока в routes/web.php есть closure-маршруты.
+EXIT=0
+```
+
+Точный вывод dry-run в режиме `local` (временный каталог для vendor создаётся, но `composer`/`ssh` не запускаются):
+
+```
+$env:BEGET_VENDOR_MODE = 'local'
+$env:BEGET_DRY_RUN = '1'
+& 'C:\Program Files\Git\bin\bash.exe' deploy-beget.sh
+
+==> Параметры деплоя
+  server:      deploy@example.test
+  remote root: /home/deploy/qr-space
+  vendor:      local
+  dry-run:     1
+[dry-run] пропущена проверка сервера (ssh не вызывается)
+
+==> Сборка ассетов локально
+[dry-run] npm ci --ignore-scripts
+[dry-run] npm run build
+
+==> Подготовка vendor в отдельном каталоге (рабочий vendor не трогаем)
+[dry-run] composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+
+==> Синхронизация кода
+[dry-run] tar --exclude=.git --exclude=.env --exclude=node_modules --exclude=storage --exclude=public_html --exclude=public/storage --exclude=tests --exclude=*.log -C /tmp/tmp.XTsCZjApPU . | ssh deploy@example.test tar -xf - -C /home/deploy/qr-space
+
+==> Синхронизация public/ с очисткой старых ассетов
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && rm -rf /home/deploy/qr-space/public/build && mkdir -p /home/deploy/qr-space/public/build
+[dry-run] tar --exclude=storage -C /tmp/tmp.XTsCZjApPU/public . | ssh deploy@example.test tar -xf - -C /home/deploy/qr-space/public
+
+==> Команды на сервере
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan migrate --force
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan storage:link
+[dry-run] ssh deploy@example.test -- cd /home/deploy/qr-space && php artisan config:cache && php artisan view:cache
+
+==> Деплой-команды выполнены
+Далее вручную: проверить /q и /p, cron schedule:run, первого Super Admin и записать результат в TESTING.md.
+route:cache не включаем, пока в routes/web.php есть closure-маршруты.
+EXIT=0
+```
+
+Реальный деплой, preflight на Beget, cron, Super Admin и smoke `/q` → `/p` **не выполнялись**; статусы в `DEPLOYMENT.md` остаются «не выполнено».
+
+### 5.2.7 Официальный логотип университета (2026-11-27)
+
+Источник — официальный сайт Южного университета (ИУБиП): `https://www.iubip.ru/local/templates/univer/img/logo.svg`. Локальная копия — `public/images/branding/university-logo.svg`; проверено, что в SVG нет `<script>`, внешних `xlink:href` и inline-обработчиков событий. Оригинальные пропорции `121×74` и цвета не изменены.
+
+RED→GREEN:
+
+```
+# RED до правки шапки
+php artisan test --compact tests/Feature/PublicPageTest.php --filter=test_home_uses_official_university_logo
+{"tool":"phpunit","result":"failed","tests":1,"passed":0,"assertions":3,"duration_ms":448,"failed":1}
+
+# GREEN после замены логотипа
+php artisan test --compact tests/Feature/PublicPageTest.php --filter=test_home_uses_official_university_logo
+{"tool":"phpunit","result":"passed","tests":1,"passed":1,"assertions":4,"duration_ms":384}
+
+php artisan test --compact tests/Feature/PublicPageTest.php tests/Feature/AuthAndAccessTest.php
+{"tool":"phpunit","result":"passed","tests":24,"passed":24,"assertions":63,"duration_ms":994}
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":238,"passed":238,"assertions":1442,"duration_ms":5762}
+
+npm run build
+✓ 30 modules transformed.
+✓ built in 414ms
+public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
+public/build/assets/public-BevwzLjc.css           26.72 kB │ gzip:   5.92 kB
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+```
+
+Предупреждение Vite про необязательный пакет `fontaine` сохраняется и не влияет на результат сборки.
+
+### 5.2.8 Чистая установка и демо-аккаунты (2026-11-27)
+
+Изолированная копия рабочего дерева без `.env` и `database/database.sqlite`:
+
+```
+PRE .env=False sqlite=False
+composer run setup --no-interaction
+> composer install
+Nothing to install, update or remove
+> @php -r "file_exists('.env') || copy('.env.example', '.env');"
+> @php artisan key:generate
+ INFO Application key set successfully.
+> @php -r "touch('database/database.sqlite');"
+> @php artisan migrate --force
+ INFO Preparing database.
+ Creating migration table .. 4.34ms DONE
+ INFO Running migrations.
+ 0001_01_01_000000_create_users_table .. 6.63ms DONE
+ ...
+ 2026_11_23_194755_create_categories_and_tags_tables .. 6.60ms DONE
+> npm install --ignore-scripts
+found 0 vulnerabilities
+> npm run build
+✓ 30 modules transformed.
+✓ built in 382ms
+EXIT=0
+POST .env=True sqlite=True
+```
+
+Все 11 миграций применены; отдельного `ViteManifestNotFoundException` и ошибки «база не найдена» нет. `npm install --ignore-scripts` в копии переписал `package-lock.json` (SHA-256 `88CC1209…` вместо `E2743BD4…` в рабочем дереве). Хеши из той копии (`public-DGjelKw7.css`, `editor-CBqdxicx.js`) совпали с финальной сборкой рабочего дерева: `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css` (§5.2.10, §5.5). Расхождение lock-файла в этом пакете правок не исправлялось.
+
+Env-зависимость демо-аккаунтов:
+
+```
+php artisan test --compact tests/Feature/DemoContentSeederTest.php
+{"tool":"phpunit","result":"passed","tests":3,"passed":3,"assertions":63,"duration_ms":495}
+EXIT=0
+```
+
+Тест проверяет обе ветки: в `local`/`testing` создаются `superadmin@iubip.local` и `admin@iubip.local` с принудительной сменой пароля; при `production` их нет, но 4 категории, 4 тега и 6 системных дизайнов остаются. Проверка production-ветки выполняет `(new DemoContentSeeder)->run()` напрямую, чтобы не попасть на интерактивный подтверждающий запрос Artisan.
+
+### 5.2.9 Финальная узкая проверка после исправлений (2026-11-27)
+
+```
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}EXIT=0
+
+php artisan test --compact tests/Feature/DemoContentSeederTest.php
+{"tool":"phpunit","result":"passed","tests":3,"passed":3,"assertions":63,"duration_ms":428}
+EXIT=0
+
+php artisan route:list --except-vendor --json | ConvertFrom-Json
+TOTAL=65
+POST admin/pages/{page}/publish -> admin.pages.publish
+GET|HEAD admin/pages/{page}/qr -> admin.pages.qr
+PUT admin/pages/{page}/qr -> admin.pages.qr.update
+GET|HEAD admin/pages/{page}/qr/{format} -> admin.pages.qr.image
+POST api/v1/admin/pages/{page}/editor/publish -> api.v1.admin.pages.editor.publish
+GET|HEAD qr/{publicId}.{format} -> public.qr.image
+
+"C:\Program Files\Git\bin\bash.exe" -n deploy-beget.sh
+EXIT=0
+
+git diff --check
+(no output, exit 0)
+```
+
+`/admin/qr/{qrCode}.{png,svg,pdf}` и `/api/v1/admin/pages/{page}/publish` в списке маршрутов отсутствуют. Полный PHPUnit-прогон после этих правок зафиксирован в §5.2.10 (268 tests / 1521 assertions).
+
+### 5.2.10 Финальный общий прогон после всех групп аудита (2026-11-27)
+
+```
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":268,"passed":268,"assertions":1521,"duration_ms":6372}
+
+npm run typecheck
+> tsc --noEmit
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed.
+public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
+public/build/assets/public-DGjelKw7.css           27.74 kB │ gzip:   5.92 kB
+public/build/assets/editor-CBqdxicx.js           372.69 kB │ gzip: 112.42 kB
+public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
+
+composer audit --format=json
+{"advisories":[],"abandoned":[],"filter":[]}
+
+npm audit --audit-level=low
+found 0 vulnerabilities
+
+git diff --check
+(no output, exit 0)
+```
+
+Этот прогон выполнен после объединения правок четырёх групп аудита (админка, редактор, публичная часть, конфигурация/документация). `php artisan test --compact` использует `LazilyRefreshDatabase`, поэтому локальная SQLite-БД была обновлена тестовым прогоном; для browser smoke временно устанавливался пароль суперадминистратора, после проверки исходный bcrypt-хеш был восстановлен.
+
 ### 5.3 Найденные и исправленные дефекты
 
 - `ViteManifestNotFoundException` — собран Vite-манифест.
@@ -239,6 +541,15 @@ git diff --check
 - Повторные/parallel-запросы медиатеки могли подменить результат: введён request generation guard и сброс lingering loading-состояния при загрузке.
 - Node surface был `role="button"` с вложенными кнопками: заменён на `role="group"` с отдельной sr-only кнопкой выбора (`aria-pressed`).
 - `PageService::changeStatus()` менял pages/publications/audit вне транзакции — обёрнут в `DB::transaction()`.
+- Hero-ссылка «Вход для администрации» была перекрыта sticky-шапкой: `elementFromPoint` в центре кнопки возвращал подпись из `.site-header`; шапка стала `position: relative`, клик проверен при `scrollY=0` и `500`.
+- Аутентифицированный пользователь, открывавший `/admin/login`, получал редирект на главную из-за `guest` middleware; добавлен `redirectUsersTo(route('admin.dashboard'))`.
+- `.admin-body a { color: var(--a-primary); }` перебивал `.btn--primary { color: var(--a-white); }` из-за специфичности: общий селектор теперь исключает `.btn` и `.admin-nav__brand`, белый цвет явно зафиксирован у кнопок; бренд-блок тоже получил белый текст на синем градиенте.
+- Техническая QR-схема в hero (`hero__art`) удалена; вместо неё — акцентная панель с белой типографикой на синем градиенте.
+- Масштабирование фото/видео было неудобным: добавлен безопасный `scale` (10–100 %, пресеты 25/50/75/100 %) для `image`, `gallery`, `slider`, `video` и `aspect` для видео; неверные значения отбрасываются `PageDocument::normalize()`, превью и публичный рендер используют одно поле.
+- `composer run setup` падал на чистой машине: `database/database.sqlite` не существовал до `migrate`. Добавлен `touch` перед миграцией; проверено в изолированной копии (§5.2.8).
+- Лимитер загрузок использовал raw IP гостя как часть ключа `uploads:...`. Теперь IP хешируется через `hash('sha256', (string) $request->ip())`; авторизованные пользователи по-прежнему ключуются по `id`.
+- `DemoContentSeeder` создавал аккаунты с известными демо-паролями в любом окружении. Создание ограничено `local`/`testing`; demo-контент (категории, теги, 6 дизайнов) остаётся везде (§5.2.8).
+- Документация описывала нереализованные `/admin/qr/{qrCode}.{png,svg,pdf}` и `/api/v1/admin/pages/{page}/publish`; карты маршрутов приведены к `route:list` (§5.2.9).
 
 ### 5.4 Бэкап и окружение
 
@@ -258,14 +569,16 @@ Timezone .. Europe/Moscow
 
 ### 5.5 Frontend
 
+Текущая сборка после финальной интеграции (2026-11-27): `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css`; детали и команды — §5.2.10. Хеши `admin-D6j20Sx-.css` / `public-BevwzLjc.css` из §5.2.7, `admin-46qvUbOv.css` / `public-BS_XB8jR.css` из §5.2.5 и `editor-BeyVM6l3.js` ниже относятся к предыдущим сборкам.
+
 ```
 npm run build
-✓ 29 modules transformed.
-✓ built in 384ms
+✓ 30 modules transformed.
 public/build/manifest.json  2.08 kB
-assets/editor-BeyVM6l3.js   340.25 kB │ gzip: 103.31 kB
-assets/editor-CHPDJEQb.css   31.93 kB │ gzip: 6.52 kB
-assets/public-CE7Bbz2v.css  21.80 kB │ gzip: 4.80 kB
+public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
+public/build/assets/public-DGjelKw7.css           27.74 kB │ gzip:   5.92 kB
+public/build/assets/editor-CBqdxicx.js           372.69 kB │ gzip: 112.42 kB
+public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
 
 npm run typecheck
 > tsc --noEmit
@@ -298,13 +611,17 @@ status=200 type=image/jpeg bytes=100227
 
 Сервер: `php artisan serve --host=127.0.0.1 --port=8123` (8000 был занят другим процессом). Браузер — встроенный OpenCode Chromium.
 
+Хеши ассетов и состояние главной в §6.1–§6.11 — снимки соответствующих прогонов, а не текущее дерево: `editor-BeyVM6l3.js`, `editor-CD843owr.js`, `editor-n1q6QEde.js`, `editor-zZ1xyoUg.css`, `admin-46qvUbOv.css`, `public-BevwzLjc.css` и `public-BS_XB8jR.css` относятся к предыдущим сборкам. Текущие хеши — `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css` (§5.2.10, §5.5); текущая главная имеет ровно одну метку «Самбекские высоты» и не показывает блок категорий (§6.10, §6.11).
+
 ### 6.1 Публичная главная
 
-`http://127.0.0.1:8123/` → 200, заголовок «QR-space — цифровые страницы Southern University (IMBL)», каталог/категории/подвал отрисованы, `console.level=error` пусто.
+`http://127.0.0.1:8123/` → 200, заголовок «QR-space — цифровые страницы Southern University (IMBL)», каталог/категории/подвал отрисованы, `console.level=error` пусто. После визуального пересмотра hero использует синий градиент с белым заголовком и панелью-макетом; `.hero__art` отсутствует. Шапка стала `position: relative` и больше не перекрывает ссылку «Вход для администрации»: `elementFromPoint` в центре ссылки возвращает саму `<a>` при `scrollY=0` и `500`.
 
 ### 6.2 Авторизация и роли
 
+- Guest `GET /admin/login` → **200**, HTML содержит форму входа (`password`).
 - `/admin/login` → логин `superadmin@iubip.local` → редирект на `/admin/password` (`must_change_password`).
+- Аутентифицированный пользователь на `/admin/login` → редирект на `/admin` (тест `test_authenticated_user_is_redirected_from_login_to_dashboard`); клик по hero-ссылке в браузере тоже привёл на `/admin`.
 - Смена пароля → `/admin`, доступны страницы/медиа/шаблоны/аналитика.
 - Accessible snapshot содержит подписи полей, `skip-link`, `aria-pressed` у переключателей редактора. Отдельный axe/Lighthouse audit **не запускался**.
 
@@ -366,6 +683,48 @@ PNG сохранён из `/qr/nnlbrhwgzm.png`, декодирован `jsqr` + 
 - Публичная страница `/p/vz3dmvq7d0` после публикации: заголовок «Заголовок из инспектора», список, выноска, изображения, галерея, видео/карта iframes, аудио, документ; 8 views / 1 scan, console errors 0.
 - Проверено в браузере: list/callout/accordion/divider имеют видимое содержимое; `git diff --check` — пусто.
 
+### 6.9 Повторный browser smoke после правок 2026-11-27
+
+- Редактор `/admin/pages/4/editor` перезагружен с manifest-ассетами `editor-n1q6QEde.js` и `editor-zZ1xyoUg.css`; 22 типа блоков на холсте, панели и тулбар активны.
+- В инспекторе текстового блока поле «Расширенный текст (HTML)» заполнено пейлоадом `<strong>Жирный фрагмент</strong><script>…</script><a href="javascript:…" onclick="…">ссылка</a>`. Превью показало `<strong>Жирный фрагмент</strong>window.__xss=1<a>ссылка</a>`: тег `<script>` и атрибуты удалены, `window.__xss === undefined`, `<script>` в DOM превью нет. После очистки поля и восстановления текста «Текстовый блок» запрос `PUT /api/v1/admin/pages/4/editor/document` → `200`; в теле `props.content` восстановлен, `coalesceKey`/`coalesceAt` отсутствуют.
+- В инспекторе изображения ключ варианта `320` переименован в `1.5x`, сохранён (`PUT 200`, backend сохранил ключ `1.5x`), затем возвращён в `320` и снова сохранён (`PUT 200`). Поля URL больше не помечаются браузером как `invalid` при относительных путях `/storage/...`.
+- В корневом слое («Настройки» → «Фон страницы») тип `color` скрывает поля «Прозрачность затемнения» и «Размытие фона, px»; при выборе `image` они появляются. После ввода URL изображения, `opacity=0.4` и `blur=4` в DOM холста появились `.ed-page-bg` и `.ed-page-bg-overlay` со стилем `background-color: rgb(10, 64, 147); opacity: 0.4; backdrop-filter: blur(4px);`. Затем тип фона, opacity и blur возвращены к исходным `color/0/0` и сохранены (`PUT 200`, `hasCoalesce=false`).
+- Адаптив проверен через `browse.emulate` при ширине 320/768/1024/1440: `overflowCount=0`, `docScrollWidth === appWidth` (`305/753/1009/1425` соответственно), `headerScrollWidth` не превышает `appWidth`; намеренный горизонтальный скролл `.ed-canvas-scroll` исключён из проверки.
+- Сравнение редактора и публичной страницы: 4 изображения с одинаковыми `src`, `width`, `height`, все `loading=lazy`, `fetchpriority=null`.
+- `browser.console(level:"error")` после финальной перезагрузки — `[]`; в более раннем прогоне была только сетевая ошибка стороннего YouTube-плеера `jnn-pa.googleapis.com … ERR_CONNECTION_CLOSED`, ошибок приложения нет.
+
+### 6.10 Визуальный пересмотр, вход и масштабирование медиа (2026-11-27)
+
+Браузер перезагружен с `ignoreCache: true`; в DOM подтверждены свежие ассеты `app-D1dpMDc5.css`, `admin-46qvUbOv.css`, `public-BS_XB8jR.css`, `editor-CD843owr.js`, `editor-CUAxub1B.css`.
+
+- `/` — hero: `background-image` содержит `linear-gradient(135deg, rgb(8, 47, 109) 0%, rgb(10, 64, 147) 48%, rgb(61, 80, 116) 100%)` и красный радиальный акцент; заголовок белый (`rgb(255,255,255)`); `.hero__art` удалён; панель показывает «ПУБЛИЧНАЯ СТРАНИЦА / 24/7 / доступно по ссылке».
+- Ссылка «Вход для администрации» имеет `href=http://127.0.0.1:8123/admin/login` и белый текст; клик по ней привёл на `http://127.0.0.1:8123/admin` (заголовок «Рабочий стол — QR-space»). Повторная проверка после прокрутки на 500 px: `elementFromPoint` в центре ссылки — та же `<a>`, а не текст шапки.
+- `/admin/pages/4/edit` — кнопка «Открыть редактор»: `color: rgb(255,255,255)` на `linear-gradient(145deg, rgb(10, 64, 147), rgb(11, 58, 133))`. Бренд-блок: `color: rgb(255,255,255)` на `linear-gradient(135deg, rgb(10, 64, 147), rgb(61, 80, 116))`. Ранее невидимый текст кнопки и синий текст на синем бренде исправлены.
+- `/admin/pages/4/editor` — после открытия инспектора у выбранного изображения доступны кнопки `25% / 50% / 75% / 100%` и точное поле. Клик `50%` дал `style="width: 50%;"` и ширину превью `129px` вместо `258px`; ввод `35` + Enter дал `width: 35%` и `90.2969px`. У видео поле «Пропорции видео» присутствует, те же пресеты масштаба доступны, `iframe` по умолчанию имеет computed `aspect-ratio: 16 / 9`.
+- `/p/vz3dmvq7d0` — после перезагрузки свежий `public-BS_XB8jR.css`; `iframe` YouTube по-прежнему `aspect-ratio: 16 / 9`, `src=https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ`. Тесты `test_media_scale_controls_width_of_images_and_videos` и `test_video_aspect_ratio_is_rendered_and_invalid_values_are_ignored` подтверждают публичный рендер `width:50%` и `--video-aspect`.
+- `browser.console(level:"error")` на всех экранах — `[]`.
+
+Скриншот hero сохранён браузером как артефакт, но визуальный просмотр изображения в этой модели недоступен; поэтому вывод об изменении внешнего вида основан на разметке и computed-style, а не на просмотре картинки.
+
+### 6.11 Официальный логотип в интерфейсе (2026-11-27)
+
+- `/` — `.brand__mark` теперь `<img>`, а не текст `ЮУ`; `src=http://127.0.0.1:8123/images/branding/university-logo.svg`, `currentSrc` тот же, `complete=true`, `naturalWidth=121`, `naturalHeight=74`, отображаемый размер `46×28.125`, `object-fit: contain`. Текст «SOUTHERN UNIVERSITY (IMBL) / ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)» сохранён рядом.
+- `link[rel=icon]` на публичных и admin-страницах указывает на тот же SVG.
+- `/admin/login` — guest-страница (HTTP 200 без кук) содержит `<img class="guest-card__logo">` с тем же `src`; при уже аутентифицированном пользователе URL уводит на `/admin`, где `.admin-nav__mark` — тот же SVG, `naturalWidth=121`, фон плашки `rgb(255,255,255)`, размер `38×26.34`.
+- HTTP `GET /images/branding/university-logo.svg` → `200`, `Content-Type: image/svg+xml`, `4156` bytes.
+- `browser.console(level:"error")` на `/` и `/admin` — `[]`.
+
+Визуальный просмотр картинки в текущей модели недоступен; соответствие официальному активу подтверждено источником URL, размером SVG, отсутствием скриптов и фактом загрузки в DOM.
+
+### 6.12 Финальный browser smoke после интеграции (2026-11-27)
+
+- Главная `/` и каталог `/catalog` отрисованы с финальным `public-DGjelKw7.css`; на главной ровно одна метка «Самбекские высоты», блока категорий нет, console errors 0.
+- Публичная страница `/p/2plw8cgnyr` → 200: логотип SVG загружен (`naturalWidth=121`), QR-изображение и медиа загружены, console errors 0. Страницы из более ранних снимков (`/p/vz3dmvq7d0`) после тестового прогона мягко удалены, поэтому для smoke взята актуальная опубликованная страница id 7.
+- `/q/3m70xuzizrhq` (QR черновика) → 302 в каталог; на странице видно предупреждение «ВНИМАНИЕ / Страница временно недоступна. QR-код остаётся прежним.». `/q/7pr4eeoloaff` (опубликованной страницы) → 302 на `/p/2plw8cgnyr?src=qr`, счётчик `scans` увеличился отдельно от `views`.
+- Админские экраны с тем же сеансом: `/admin`, `/admin/pages`, `/admin/pages/7/qr`, `/admin/pages/7/edit`, `/admin/pages/7/editor`, `/admin/users`, `/admin/templates`, `/admin/templates/create`, `/admin/settings`, `/admin/audit` — все открылись без console errors. На `/admin/pages/7/qr` показываются текущие URL страницы, а не устаревшая колонка `target_url`.
+- Редактор `/admin/pages/7/editor` открылся в режиме чтения из-за чужой активной блокировки: кнопки «Дублировать», «Отменить», «Повторить», «Сбросить», «Сохранить», «Опубликовать» честно отключены с пояснением в `title`; это ожидаемое поведение блокировки, а не скрытый no-op.
+- Для входа в админку локально временно устанавливался пароль суперадминистратора; после smoke исходный bcrypt-хеш (`$2y$12$7VEE…`) восстановлен через `php artisan tinker`.
+
 ## 7. Load smoke
 
  Node 22+, `fetch`, 100 запросов к `/p/nnlbrhwgzm`, concurrency 5, локальный dev-сервер:
@@ -380,13 +739,26 @@ PNG сохранён из `/qr/nnlbrhwgzm.png`, декодирован `jsqr` + 
 
 ### 8.1 Сканеры
 
-```
-composer audit --format=json
-{"advisories":[],"abandoned":[],"filter":[]}
+Обновление уязвимых Symfony-пакетов выполнялось отдельно до этого пакета правок, повторно `composer update` не запускался. По `git diff composer.lock` шесть пакетов перешли на `v8.1.12`: `symfony/http-foundation`, `symfony/http-kernel`, `symfony/mailer`, `symfony/mime`, `symfony/routing`, `symfony/var-dumper` (было `v8.1.10`/`v8.1.11`).
 
-npm audit --omit=dev --json
-"vulnerabilities": {}, "total": 0
 ```
+composer update symfony/http-kernel symfony/mailer symfony/routing -W
+(выполнено ранее в тот же день; composer.lock уже содержит v8.1.12)
+
+composer audit --format=json
+{
+    "advisories": [],
+    "abandoned": [],
+    "filter": []
+}
+EXIT=0
+
+npm audit --audit-level=low
+found 0 vulnerabilities
+EXIT=0
+```
+
+`composer.lock` и `package.json` в рамках этого пакета правок не менялись, кроме уже применённого обновления Symfony.
 
 ### 8.2 Поведенческие проверки
 
@@ -399,10 +771,14 @@ npm audit --omit=dev --json
 
 ## 9. Текущие gap'ы
 
+- **Не выполнено:** реальный деплой на Beget, preflight на сервере, cron, smoke `/q` → `/p`, production-нагрузочное тестирование и security audit. Доказательств нет (TEST-44); `deploy-beget.sh` проверен только `bash -n` и двумя dry-run (§5.2.6).
 - Beget: PHP 8.5, Composer 2, constant queue workers, FFmpeg, Redis/CDN/S3, root и домен — не подтверждены; деплой не выполнялся.
 - FFmpeg локально отсутствует; видео переходит в `MediaStatus::Failed` и это проверено тестом.
 - Restore drill, offsite/encrypted backups, security headers и axe/Lighthouse не выполнены.
 - Production load/secure audit и реальный QR-скан с телефона не выполнялись.
+- `npm install --ignore-scripts` в `composer run setup` переписывает `package-lock.json` в чистой копии и меняет хеши части ассетов; в этом пакете не исправлялось (§5.2.8).
+- Для правки rate-limiter загрузок нет отдельного теста на формат ключа; проверен только код и существующие feature-тесты лимитов.
+- Визуальный просмотр сохранённого скриншота hero в текущей модели недоступен; выводы о визуальном пересмотре основаны на разметке и computed-style (§6.10).
 
 ## 10. Состояние репозитория
 
@@ -446,3 +822,5 @@ git status --short
 ```
 
 Первый пуш через системный `schannel` завершился ошибкой `failed to receive handshake`; повтор с `http.sslBackend=openssl` прошёл успешно.
+
+Состояние перед финальным коммитом (2026-11-27): HEAD — `3d357cc06b38e60fba05ebc0980f49e5180c9c5e` (`Record final push evidence in TESTING.md`). В рабочем дереве — текущий пакет правок: аудит параметров редактора, визуальный пересмотр, исправление входа, масштабирование медиа, deploy helper для Beget, официальный логотип, чистый setup, env-гейт демо-админов, хеширование IP в лимитере, исправления админки и публичной части, приведение документации к фактическим маршрутам. Доказательства зафиксированы в §5.2.6, §5.2.8, §5.2.9, §5.2.10, §6.10–§6.12 и §8.1. Коммит и пуш выполняются после публикации этого журнала; их результаты будут добавлены отдельной записью.

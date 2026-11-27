@@ -125,7 +125,7 @@ final class PageController extends Controller
 
         $page->description = $request->input('description');
         $page->is_demo = $request->boolean('is_demo');
-        $page->indexable = $request->boolean('indexable', true);
+        $page->indexable = $request->boolean('indexable');
         $page->draft_document = $document;
         $page->updated_by = $request->user()?->id;
         $page->save();

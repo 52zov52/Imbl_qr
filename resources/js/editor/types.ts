@@ -145,12 +145,18 @@ export interface MountConfig {
 
 export const CONTAINER_TYPES: NodeType[] = ['root', 'section', 'column', 'group', 'card'];
 
-export const BLOCK_GROUPS: Array<{ label: string; types: NodeType[] }> = [
-    { label: 'Basic', types: ['heading', 'text', 'quote', 'list', 'callout', 'icon', 'button'] },
-    { label: 'Media', types: ['image', 'gallery', 'slider', 'video', 'audio', 'document'] },
-    { label: 'Layout', types: ['section', 'column', 'group', 'card', 'accordion', 'divider', 'spacer'] },
-    { label: 'Advanced', types: ['map', 'embed'] },
+export const BLOCK_GROUPS: Array<{ id: string; label: string; types: NodeType[] }> = [
+    { id: 'basic', label: 'Базовые', types: ['heading', 'text', 'quote', 'list', 'callout', 'icon', 'button'] },
+    { id: 'media', label: 'Медиа', types: ['image', 'gallery', 'slider', 'video', 'audio', 'document'] },
+    { id: 'layout', label: 'Композиция', types: ['section', 'column', 'group', 'card', 'accordion', 'divider', 'spacer'] },
+    { id: 'advanced', label: 'Дополнительно', types: ['map', 'embed'] },
 ];
+
+export const DEVICE_LABELS: Record<Device, string> = {
+    desktop: 'Компьютер',
+    tablet: 'Планшет',
+    mobile: 'Телефон',
+};
 
 export const MAX_NODES = 500;
 export const MAX_LIST_ITEMS = 100;
@@ -158,6 +164,12 @@ export const MAX_LIST_ITEMS = 100;
 export const MAX_VARIANTS = 20;
 /** Mirrors App\Support\PageDocument::MAX_DEPTH (root is depth 0). */
 export const MAX_DEPTH = 12;
+/** Mirrors the variant-key normalization in App\Support\PageDocument. */
+export const VARIANT_KEY_PATTERN = /^(?:[a-z0-9_]{1,20}|\d+(?:\.\d+)?x)$/;
+
+export function isValidVariantKey(value: string): boolean {
+    return VARIANT_KEY_PATTERN.test(value);
+}
 
 /** Mirrors App\Support\SafeUrl::sanitize(). */
 export function safeUrl(value: unknown): string | null {

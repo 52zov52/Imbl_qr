@@ -40,6 +40,13 @@ final class QrService
         };
     }
 
+    public function targetUrl(QrCode $qrCode): string
+    {
+        $page = $qrCode->page;
+
+        return $page instanceof Page ? $page->qrUrl() : (string) $qrCode->target_url;
+    }
+
     private function renderWithWriter(QrCode $qrCode, WriterInterface $writer): string
     {
         $logoPath = $this->logoPath($qrCode);
@@ -48,7 +55,7 @@ final class QrService
         $builder = new Builder(writer: $writer);
 
         return (string) $builder->build(
-            data: $qrCode->target_url,
+            data: $this->targetUrl($qrCode),
             errorCorrectionLevel: $this->errorCorrection((int) $qrCode->error_correction),
             size: $size,
             margin: max(4, min(64, (int) $qrCode->margin)),
@@ -57,7 +64,7 @@ final class QrService
             labelText: (string) ($qrCode->caption ?? ''),
             logoPath: $logoPath,
             logoResizeToWidth: $logoPath !== null ? (int) round($size * 0.15) : null,
-            logoPunchoutBackground: $logoPath !== null,
+            logoPunchoutBackground: $logoPath !== null && ! $writer instanceof SvgWriter,
         )->getString();
     }
 
@@ -95,7 +102,7 @@ final class QrService
             }
         }
 
-        $configured = (string) config('services.qr.logo_path', 'branding/university-logo.png');
+        $configured = (string) config('services.qr.logo_path', 'images/branding/university-logo.png');
         $fullPath = public_path($configured);
 
         return is_file($fullPath) ? $fullPath : null;
