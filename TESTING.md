@@ -101,6 +101,7 @@ npm audit --omit=dev --json
 | TEST-46 | Финальный browser smoke после интеграции | встроенный браузер OpenCode: `/`, `/catalog`, `/p/2plw8cgnyr`, `/admin` + 8 админских экранов, `/q/{draft_token}`, `/q/{published_token}` | Все экраны отрисованы, console errors 0; QR черновика дал 302 в каталог с видимым warning «Страница временно недоступна. QR-код остаётся прежним.»; QR опубликованной страницы — 302 на `/p/...?src=qr` и отдельный рост `scans`; логотип SVG загружен (`naturalWidth=121`) | выполнено ✅ | 2026-11-27 | §6.12 |
 | TEST-47 | Совместимость с PHP 8.4 для Beget | `composer why-not php 8.4.1`, `composer prohibits php 8.4.1`, `composer update endroid/qr-code -W`, полный PHPUnit/typecheck/build/Pint/audit/diff-check | До правок блокировал `endroid/qr-code 6.2.0 (php ^8.5)`; после даунгрейда на 6.1.3 (`php ^8.4`) оба `why-not`/`prohibits` сообщают «There is no installed package depending on php … not matching 8.4.1»; API `Builder`/`Color`/`Writer` сохранён | выполнено ✅ (резолв под 8.4.1; реальный PHP 8.4 на сервере не проверен) | 2026-11-27 | §5.2.11 |
 | TEST-48 | Адаптация опубликованных страниц под мобильные экраны 2026-11-27 | RED→GREEN PHPUnit, Pint, `npm run typecheck`, `npm run build`, `composer audit`, `npm audit`, `git diff --check`, browser 320/375 | RED: старый тест ожидал жёсткие `width:640px`/`height:420px`; GREEN: `width:min(100%,640px)` + `aspect-ratio:640/420`, clamp `12000→48/64/320/2400`, CSS-оверрайды для старых снимков. **271 tests / 1542 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. В браузере `/`, `/catalog`, `/p/2plw8cgnyr` — `scrollWidth == innerWidth` при 320/375; временно восстановленный старый снимок `/p/vz3dmvq7d0` — 0 выходов за вьюпорт, изображение 177/219 px вместо 1412 px | выполнено ✅ | 2026-11-27 | §5.2.12, §6.13 |
+| TEST-49 | Push адаптации в `origin/main` | `git add -A`, `git commit -m "Adapt published pages to mobile screens and record evidence"`, `git -c http.sslBackend=openssl push origin main`, `git status --short`, `git log -1`, `git ls-remote origin refs/heads/main` | Коммит `b1b5525` запушен: `5096185..b1b5525  main -> main`; `git ls-remote` возвращает `b1b5525c1415498061bae936845847e2fc046cfa`; `git status --short` пусто | выполнено ✅ | 2026-11-27 | §5.2.12 |
 
 ## 5. Командные проверки
 
@@ -573,6 +574,8 @@ git diff --check
 ```
 
 Промежуточный полный прогон один раз упал с `ViteException: Unable to locate font CSS file from manifest` из-за параллельной пересборки ассетов; после завершения `npm run build` тот же прогон прошёл зелёным. Причина — гонка проверок, а не дефект приложения.
+
+Пуш: `git add -A` → `git commit -m "Adapt published pages to mobile screens and record evidence"` создал `b1b5525`; `git -c http.sslBackend=openssl push origin main` вывел `5096185..b1b5525  main -> main`. Контроль после пуша: `git status --short` пусто, `git log -1` — `b1b5525`, `git ls-remote origin refs/heads/main` — `b1b5525c1415498061bae936845847e2fc046cfa` (TEST-49).
 
 ### 5.3 Найденные и исправленные дефекты
 
