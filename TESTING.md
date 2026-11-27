@@ -869,3 +869,17 @@ git status --short
 ```
 
 Эта запись о доказательствах пуша добавлена следующим коммитом и тоже отправлена в `origin/main`.
+
+Перевод на PHP 8.4 для Beget (2026-11-27):
+
+```
+git commit -m "Target PHP 8.4.1 for Beget: downgrade QR library and pin Composer platform"
+[main 9eb5ed3] Target PHP 8.4.1 for Beget: downgrade QR library and pin Composer platform
+ 11 files changed, 59 insertions(+), 30 deletions(-)
+
+git -c http.sslBackend=openssl push origin main
+To https://github.com/52zov52/Imbl_qr.git
+   c8b61f4..9eb5ed3  main -> main
+```
+
+Повторные проверки после перевода: `composer validate` — valid; `composer why-not php 8.4.1` / `prohibits` — совместимо; Pint passed; 268 tests / 1521 assertions; TS 0 ошибок; Vite 30 modules; `composer audit` и `npm audit` — 0 уязвимостей; `git diff --check` — пусто.
