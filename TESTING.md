@@ -823,4 +823,26 @@ git status --short
 
 Первый пуш через системный `schannel` завершился ошибкой `failed to receive handshake`; повтор с `http.sslBackend=openssl` прошёл успешно.
 
-Состояние перед финальным коммитом (2026-11-27): HEAD — `3d357cc06b38e60fba05ebc0980f49e5180c9c5e` (`Record final push evidence in TESTING.md`). В рабочем дереве — текущий пакет правок: аудит параметров редактора, визуальный пересмотр, исправление входа, масштабирование медиа, deploy helper для Beget, официальный логотип, чистый setup, env-гейт демо-админов, хеширование IP в лимитере, исправления админки и публичной части, приведение документации к фактическим маршрутам. Доказательства зафиксированы в §5.2.6, §5.2.8, §5.2.9, §5.2.10, §6.10–§6.12 и §8.1. Коммит и пуш выполняются после публикации этого журнала; их результаты будут добавлены отдельной записью.
+Финальный аудит 2026-11-27: пакет правок объединяет аудит параметров редактора, визуальный пересмотр, исправление входа, масштабирование медиа, deploy helper для Beget, официальный логотип, чистый setup, env-гейт демо-админов, хеширование IP в лимитере, исправления админки и публичной части, приведение документации к фактическим маршрутам. Доказательства — §5.2.6, §5.2.8, §5.2.9, §5.2.10, §6.10–§6.12 и §8.1.
+
+```
+git add -A
+git commit -m "Complete full QR-space audit and fix admin, editor, public and config defects"
+[main 919f9de] Complete full QR-space audit and fix admin, editor, public and config defects
+ 74 files changed, 4225 insertions(+), 918 deletions(-)
+
+git -c http.sslBackend=openssl push origin main
+To https://github.com/52zov52/Imbl_qr.git
+   3d357cc..919f9de  main -> main
+
+git log -1 --format='%H %s'
+919f9de7f5fbaec295e801284a7155a280e2495a Complete full QR-space audit and fix admin, editor, public and config defects
+
+git -c http.sslBackend=openssl ls-remote origin refs/heads/main
+919f9de7f5fbaec295e801284a7155a280e2495a	refs/heads/main
+
+git status --short
+(no output)
+```
+
+Эта запись о доказательствах пуша добавлена следующим коммитом и тоже отправлена в `origin/main`.
