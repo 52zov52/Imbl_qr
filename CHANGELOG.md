@@ -87,7 +87,7 @@
 
 - Offsite и шифрование бэкапов, restore drill.
 - Security headers/CSP, axe/Lighthouse, semgrep, production load test.
-- Beget preflight и выбор shared vs VPS; подтверждение PHP 8.5, Composer 2, workers, FFmpeg, Redis/CDN/S3.
+- Beget preflight и выбор shared vs VPS; подтверждение точного patch PHP 8.4.x, Composer 2, workers, FFmpeg, Redis/CDN/S3.
 - Реальный production-деплой и постдеплойный smoke.
 
 ### Known issues
@@ -96,4 +96,4 @@
 - SVG-санитизация остаётся regex-based; нужна parser-based whitelist.
 - Backup-архив хранится на том же хосте; нет шифрования и проверки подписи.
 - `APP_DEBUG=true` в локальном окружении; в production требуется `false`.
-- Beget: PHP 8.5 и entitlements не подтверждены; тарифы/доступность после инцидента 11/2026 не проверены.
+- Beget: точный patch PHP 8.4.x и entitlements не подтверждены; тарифы/доступность после инцидента 11/2026 не проверены.

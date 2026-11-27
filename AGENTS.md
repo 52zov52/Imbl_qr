@@ -5,7 +5,7 @@
 
 ## Foundational Context
 
-This application is a Laravel application running on PHP 8.5. Always use the APIs that match the installed major version of each package — do not assume a version.
+This application is a Laravel application targeting PHP 8.4.1+ (Composer platform is pinned to 8.4.1). Always use the APIs that match the installed major version of each package — do not assume a version.
 
 Before relying on a package's API, confirm its installed version:
 - PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.
@@ -185,7 +185,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Hosting and verification honesty
 
-- Beget shared: явно проверять версию PHP (8.5 не подтверждена; examples до 8.4), использовать Composer 2 (по умолчанию может быть 1), ожидать отсутствие постоянных queue workers, FFmpeg и root. Для долгоживущих воркеров и FFmpeg нужен VPS/Docker/Kubernetes.
+- Beget shared: проект targeting PHP 8.4.1+ (Composer platform 8.4.1); явно подтверждать точный patch 8.4.x на аккаунте, использовать Composer 2 (по умолчанию может быть 1), ожидать отсутствие постоянных queue workers, FFmpeg и root. Для долгоживущих воркеров и FFmpeg нужен VPS/Docker/Kubernetes.
 - Node/npm — только build-time; production отдаёт собранные Vite-ассеты без Node runtime.
 - Не заявлять, что тесты, browser/load/security проверки или деплой прошли, без зафиксированного доказательства. Команды и результаты вести в [TESTING.md](TESTING.md); до выполнения статус — «не выполнено».
 - Решения по продукту живут в [PRD.md](PRD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md](DESIGN.md) и [docs/adr/](docs/adr/). Менять поведение — сначала обновить документ.

@@ -73,7 +73,7 @@
 | Безопасность | Default deny для новых админских маршрутов; object-level authorization; CSRF; rate limiting логина/загрузки; OWASP-чеклист в [SECURITY.md](SECURITY.md) |
 | Производительность | Публичная страница без тяжёлого JS; lazy-медиа с зарезервированными размерами; публичный HTML кешируется только безопасными заголовками |
 | Доступность | WCAG 2.2 AA: контраст 4.5:1, клавиатура, focus-visible, alt, aria-live для статуса сохранения, цели 44×44 px |
-| Совместимость | PHP 8.5.4 локально; на Beget версия проверяется (8.5 не подтверждена). MySQL/MariaDB-совместимые миграции |
+| Совместимость | PHP 8.4.1+ (Composer platform 8.4.1); локальные тесты запускались и на 8.5.4, но 8.5 не требуется. MySQL/MariaDB-совместимые миграции |
 | Надёжность | Migrations and services in transactions; failed jobs visible; restore drill обязателен перед релизом |
 | Приватность | Никакого raw IP/UA/cookie в БД; только солевые хеши с `APP_KEY`; cookie `qr_visitor` HttpOnly + SameSite=Lax |
 | Эксплуатация | Node build-time only; queue/S3/CDN/Redis/root не предполагаются без проверки; VPS-путь для FFmpeg и воркеров |
@@ -102,7 +102,7 @@
 ## 8. Открытые вопросы
 
 1. Подтверждена ли лицензия Geometria для веб-встраивания?
-2. Есть ли у аккаунта Beget PHP 8.4/8.5, Composer 2, FFmpeg, S3-совместимое хранилище, CDN, домен?
+2. Есть ли у аккаунта Beget PHP 8.4.1+, Composer 2, FFmpeg, S3-совместимое хранилище, CDN, домен?
 3. Нужен ли Redis или достаточно `database` queue + cron?
 4. Какова политика хранения аналитики и бэкапов (90/180/365 дней)?
 5. Нужен лиц ли JAR/JSQR+sharp decode verification в CI или только ручной smoke?

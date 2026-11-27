@@ -1,6 +1,6 @@
 # TESTING — QR-space
 
-Журнал проверок обновлён **2026-11-27** по локальному окружению Windows / PHP 8.5.4 / Laravel 13.43.0 / SQLite. Статусы ниже отражают реально выполненные команды; проверки деплоя на Beget и production-нагрузки не выполнялись и остаются «не выполнено».
+Журнал проверок обновлён **2026-11-27** по локальному окружению Windows / PHP 8.5.4 / Laravel 13.43.0 / SQLite. Целевая версия для Beget — **PHP 8.4.1+** (Composer platform зафиксирован на 8.4.1, `endroid/qr-code` 6.1.3). Статусы ниже отражают реально выполненные команды; проверки деплоя на Beget и production-нагрузки не выполнялись и остаются «не выполнено».
 
 ## 1. Стек и организация
 
@@ -99,6 +99,7 @@ npm audit --omit=dev --json
 | TEST-44 | Реальный Beget-деплой, production-нагрузка и security audit | — | Нет сервера, отчётов и замеров; в §8.2 перечислены только локальные проверки | **не выполнено** | — | §9 |
 | TEST-45 | Финальная интеграция всех аудитов 2026-11-27 | `vendor/bin/pint --dirty --format agent`, `php artisan test --compact`, `npm run typecheck`, `npm run build`, `composer audit --format=json`, `npm audit --audit-level=low`, `git diff --check` | Pint passed; **268 tests / 1521 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. Финальные хеши: `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css` | выполнено ✅ | 2026-11-27 | §5.2.10, §5.5 |
 | TEST-46 | Финальный browser smoke после интеграции | встроенный браузер OpenCode: `/`, `/catalog`, `/p/2plw8cgnyr`, `/admin` + 8 админских экранов, `/q/{draft_token}`, `/q/{published_token}` | Все экраны отрисованы, console errors 0; QR черновика дал 302 в каталог с видимым warning «Страница временно недоступна. QR-код остаётся прежним.»; QR опубликованной страницы — 302 на `/p/...?src=qr` и отдельный рост `scans`; логотип SVG загружен (`naturalWidth=121`) | выполнено ✅ | 2026-11-27 | §6.12 |
+| TEST-47 | Совместимость с PHP 8.4 для Beget | `composer why-not php 8.4.1`, `composer prohibits php 8.4.1`, `composer update endroid/qr-code -W`, полный PHPUnit/typecheck/build/Pint/audit/diff-check | До правок блокировал `endroid/qr-code 6.2.0 (php ^8.5)`; после даунгрейда на 6.1.3 (`php ^8.4`) оба `why-not`/`prohibits` сообщают «There is no installed package depending on php … not matching 8.4.1»; API `Builder`/`Color`/`Writer` сохранён | выполнено ✅ (резолв под 8.4.1; реальный PHP 8.4 на сервере не проверен) | 2026-11-27 | §5.2.11 |
 
 ## 5. Командные проверки
 
@@ -509,6 +510,28 @@ git diff --check
 
 Этот прогон выполнен после объединения правок четырёх групп аудита (админка, редактор, публичная часть, конфигурация/документация). `php artisan test --compact` использует `LazilyRefreshDatabase`, поэтому локальная SQLite-БД была обновлена тестовым прогоном; для browser smoke временно устанавливался пароль суперадминистратора, после проверки исходный bcrypt-хеш был восстановлен.
 
+### 5.2.11 Перевод проекта на PHP 8.4 (2026-11-27)
+
+Было: `endroid/qr-code 6.2.0` требует `php ^8.5`, поэтому `composer install` на Beget с PHP 8.4 падал ещё до запуска приложения; `symfony/* 8.1.x` требуют `>=8.4.1`.
+
+Стало:
+
+- `composer.json`: `require.php = ^8.4.1`, `config.platform.php = 8.4.1`, `endroid/qr-code = ^6.1.3`.
+- `composer.lock`: `endroid/qr-code` даунгрейден `6.2.0 → 6.1.3`; API `Builder`, `Color`, `PngWriter`, `SvgWriter`, `WriterInterface` в 6.1.3 тот же (сверено с исходниками пакета).
+- Поиск по коду проекта не нашёл функций PHP 8.5 (`array_all`, `array_find`, `array_find_key`, `grapheme_str_split`, `Uri\*` и т.п.).
+
+```
+composer update endroid/qr-code --with-all-dependencies --no-interaction
+  - Downgrading endroid/qr-code (6.2.0 => 6.1.3)
+No security vulnerability advisories found.
+
+composer why-not php 8.4.1
+composer prohibits php 8.4.1
+There is no installed package depending on "php" in versions not matching 8.4.1
+```
+
+Оговорка: локально проверки выполнялись на PHP 8.5.4, но резолв Composer и заявленные требования пакетов теперь совместимы с 8.4.1+. Точный patch PHP на Beget и сам деплой остаются неподтверждёнными (TEST-44, TEST-47).
+
 ### 5.3 Найденные и исправленные дефекты
 
 - `ViteManifestNotFoundException` — собран Vite-манифест.
@@ -772,7 +795,7 @@ EXIT=0
 ## 9. Текущие gap'ы
 
 - **Не выполнено:** реальный деплой на Beget, preflight на сервере, cron, smoke `/q` → `/p`, production-нагрузочное тестирование и security audit. Доказательств нет (TEST-44); `deploy-beget.sh` проверен только `bash -n` и двумя dry-run (§5.2.6).
-- Beget: PHP 8.5, Composer 2, constant queue workers, FFmpeg, Redis/CDN/S3, root и домен — не подтверждены; деплой не выполнялся.
+- Beget: точный patch PHP 8.4.x (нужно >=8.4.1), Composer 2, constant queue workers, FFmpeg, Redis/CDN/S3, root и домен — не подтверждены; деплой не выполнялся.
 - FFmpeg локально отсутствует; видео переходит в `MediaStatus::Failed` и это проверено тестом.
 - Restore drill, offsite/encrypted backups, security headers и axe/Lighthouse не выполнены.
 - Production load/secure audit и реальный QR-скан с телефона не выполнялись.

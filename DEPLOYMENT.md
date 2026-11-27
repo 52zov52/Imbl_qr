@@ -7,14 +7,14 @@
 | Окружение | Пригодность | Ограничения |
 |---|---|---|
 | Local | SQLite + `php artisan serve` + Vite build | Только разработка |
-| Beget shared | Web + MySQL + собранные ассеты; database queue через cron | PHP 8.5 **не подтверждён** (examples до 8.4), Composer 2 ставится явно, постоянные workers/FFmpeg/root/Redis/S3/CDN/домен не гарантированы |
+| Beget shared | Web + MySQL + собранные ассеты; database queue через cron | Требуется PHP **8.4.1+** (проект приведён к 8.4, Composer platform 8.4.1); Composer 2 ставится явно, постоянные workers/FFmpeg/root/Redis/S3/CDN/домен не гарантированы |
 | VPS / Docker / Kubernetes | Полный пайплайн: queue worker, FFmpeg, при необходимости Redis/S3/CDN | Требует администрирования и стоимости |
 
 **Рекомендация V1:** Beget shared для web-слоя, при приоритете видео — сразу VPS. Не переносить на shared хостинг предположение, что `ffmpeg` доступен.
 
 ## 2. Beget: обязательный preflight
 
-- [ ] Уточнить версию PHP на аккаунте. Если 8.4, а код требует 8.5 — согласовать изменение target version до деплоя.
+- [ ] Уточнить версию PHP на аккаунте: нужна **8.4.1 или новее** (Symfony 8.1 требует >=8.4.1). Точный patch 8.4.x всё ещё стоит подтвердить.
 - [ ] Проверить `composer --version`. Если Composer 1 — установить/вызвать Composer 2 явно.
 - [ ] Проверить расширения: `pdo_mysql`, `dom`, `gd`, `zip`, `mbstring`, `fileinfo`, `bcmath` (по фактическим требованиям пакетов).
 - [ ] Проверить доступ к MySQL/MariaDB и созданную БД/пользователя.

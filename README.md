@@ -8,10 +8,10 @@ QR-space — внутренняя платформа для создания о�
 
 | Область | Решение |
 |---|---|
-|Backend| Laravel 13.43, PHP 8.5.4, Eloquent, SQLite локально, MySQL/MariaDB-готовые миграции для Beget |
+|Backend| Laravel 13.43, PHP 8.4.1+ (Composer platform 8.4.1), Eloquent, SQLite локально, MySQL/MariaDB-готовые миграции для Beget |
 |Интерфейс| Blade-оболочки public/admin + React 19 / TypeScript / Vite 8 / Tailwind 4 для визуального редактора |
 |Модель страницы| Версионированный структурированный JSON (`schema version 1`), безопасный детерминированный рендер |
-|QR| `endroid/qr-code` 6.2; печатная цель всегда `/q/{token}` → запись скана → `302` на `/p/{public_id}`; админские точки — `/admin/pages/{page}/qr` и `/admin/pages/{page}/qr/{format}` |
+|QR| `endroid/qr-code` 6.1.3 (совместим с PHP 8.4); печатная цель всегда `/q/{token}` → запись скана → `302` на `/p/{public_id}`; админские точки — `/admin/pages/{page}/qr` и `/admin/pages/{page}/qr/{format}` |
 |Главная| Ровно одна метка «Самбекские высоты», без блока категорий/тегов и без тире `—`; техническая QR-схема убрана |
 |Медиа| Изображения/видео/аудио/документы, GD-варианты, SVG-санитизация, FFmpeg через очередь; локальный disk отдаёт относительные `/storage/...` (`MEDIA_BASE_URL`), S3-совместимый диск опционален |
 |Роли| Только `super_admin` и `admin`. Саморегистрации и восстановления по e-mail нет |
@@ -64,7 +64,7 @@ php artisan serve
 |---|---|
 | ✅ Реализовано и проверено локально | Миграции, модели, enums, `PageDocument`, `RichTextSanitizer`, `SafeUrl`, `StyleCompiler`, сервисы, middleware, политики, 65 admin/публичных маршрутов, Blade-админка, публичный рендер 22 типов блоков, React/TS-редактор, 6 готовых дизайнов страниц, QR PNG/SVG/PDF, бэкапы; 238 тестов по TEST-40, сборка Vite, TypeScript, browser/load/dependency smoke |
 | 🚧 Требует доработки перед релизом | Offsite/шифрование бэкапов и restore drill, security headers/CSP, axe/Lighthouse audit, production-нагрузочное тестирование |
-| ⛔ Не подтверждено | Реальный деплой на Beget, PHP 8.5/Composer 2/workers/FFmpeg/Redis/CDN/S3 на хостинге, тарифы и доступность после инцидента 11/2026. Статусы — в [TESTING.md](TESTING.md) |
+| ⛔ Не подтверждено | Реальный деплой на Beget, точный patch PHP 8.4.x/Composer 2/workers/FFmpeg/Redis/CDN/S3 на хостинге, тарифы и доступность после инцидента 11/2026. Статусы — в [TESTING.md](TESTING.md) |
 
 ## Документация
 
@@ -81,7 +81,7 @@ php artisan serve
 
 ## Оговорки по хостингу и бренду
 
-- Beget: проверяйте версию PHP (8.5 **не подтверждена**, в документации examples до 8.4), Composer 2 должен быть установлен явно (по умолчанию может быть Composer 1), cron описан, но постоянные queue workers, FFmpeg и root не гарантированы.
+- Beget: проект приведён к PHP **8.4.1+** (Composer platform 8.4.1, `endroid/qr-code` 6.1.3); точный patch 8.4.x на аккаунте подтвердить перед деплоем. Composer 2 должен быть установлен явно (по умолчанию может быть Composer 1), cron описан, но постоянные queue workers, FFmpeg и root не гарантированы.
 - В ноябре 2026 у Beget был киберинцидент с частичным восстановлением; тарифы и доступность считаем **непроверенными**.
 - Не предполагается, что у аккаунта есть S3/CDN/Redis/root/свой домен — всё включается только после явной проверки.
 - Бренд: **`SOUTHERN UNIVERSITY (IMBL)`**. Цвета `#0A4093`, `#3D5074`/`#3C5174`, `#F24944` наблюдались на официальных материалах. Geometria также наблюдалась, но лицензия не подтверждена: используем system sans / Instrument Sans до подтверждения лицензии.
