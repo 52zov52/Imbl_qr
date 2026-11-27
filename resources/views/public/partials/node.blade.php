@@ -18,7 +18,20 @@
         'height' => ['styleKey' => 'height', 'suffix' => 'height', 'unit' => 'px', 'enum' => false],
     ];
 
-    $responsiveValue = static function (string $key, mixed $value, array $meta): ?string {
+    // Per-field limits keep adaptive values usable on a phone even when an old
+    // document contains an extreme number saved by an earlier editor version.
+    $responsiveLimits = [
+        'x' => [-320, 320],
+        'y' => [-320, 320],
+        'w' => [16, 2400],
+        'h' => [16, 2400],
+        'fontSize' => [10, 48],
+        'padding' => [0, 64],
+        'width' => [16, 2400],
+        'height' => [16, 2400],
+    ];
+
+    $responsiveValue = static function (string $key, mixed $value, array $meta) use ($responsiveLimits): ?string {
         if ($meta['enum']) {
             return in_array((string) $value, ['left', 'center', 'right', 'justify'], true) ? (string) $value : null;
         }
@@ -27,7 +40,9 @@
             return null;
         }
 
-        return round(max(-5000, min(12000, (float) $value)), 2).$meta['unit'];
+        [$min, $max] = $responsiveLimits[$key] ?? [-5000, 12000];
+
+        return round(max($min, min($max, (float) $value)), 2).$meta['unit'];
     };
 
     $responsiveAttributes = static function (array $node) use ($fieldMap, $responsiveValue): array {
@@ -316,9 +331,9 @@
                     $load = $loadAttributes();
                     $imageStyle = 'object-fit:'.$fit
                         .($radius > 0 ? ';border-radius:'.$radius.'px' : '')
-                        .($imageWidth !== null ? ';width:'.$imageWidth.'px' : '')
-                        .($imageHeight !== null ? ';height:'.$imageHeight.'px' : '')
-                        .';max-width:100%';
+                        .($imageWidth !== null ? ';width:min(100%,'.$imageWidth.'px)' : '')
+                        .($imageWidth !== null && $imageHeight !== null ? ';aspect-ratio:'.$imageWidth.'/'.$imageHeight : '')
+                        .';height:auto;max-width:100%';
                 @endphp
                 <figure class="node__image node__image--{{ $fit }}"@if ($mediaScaleStyle !== '') style="{{ $mediaScaleStyle }}"@endif>
                     @if ($imageHref !== null)

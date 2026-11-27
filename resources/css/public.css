@@ -1659,7 +1659,7 @@ a:hover {
     }
 
     .node--hidden-mobile {
-        display: revert !important;
+        display: block !important;
     }
 
     .node--hidden-tablet {
@@ -1728,17 +1728,82 @@ a:hover {
         width: min(100%, 380px);
     }
 
+    /* Canvas coordinates are designed for a wide board; on smaller screens the
+       node tree must stay in the document flow. */
     .node--canvas {
+        position: relative !important;
         left: 0 !important;
         top: 0 !important;
+        width: 100% !important;
+        height: auto !important;
+        min-height: 0 !important;
     }
 }
 
 /* Mobile overrides are emitted as variables/classes and only apply below 640px. */
 
 @media (max-width: 639px) {
+    /* Published documents are snapshots: even old inline pixel styles must fit a phone. */
+    .node--styled {
+        min-height: 0 !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        padding: min(24px, 6vw) !important;
+        gap: min(24px, 4vw) !important;
+        flex-wrap: wrap !important;
+        grid-template-columns: minmax(0, 1fr) !important;
+        overflow-wrap: anywhere;
+    }
+
+    .node__image,
+    .node__gallery-item {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .node__image img,
+    .node__gallery-item img {
+        width: 100% !important;
+        height: auto !important;
+        max-width: 100% !important;
+    }
+
+    .node__gallery {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)) !important;
+    }
+
+    .node__spacer {
+        height: min(var(--spacer-height, 32px), 15vh) !important;
+    }
+
+    .node__icon {
+        font-size: min(1.4rem, 5vw) !important;
+    }
+
+    .node__map iframe,
+    .node__embed iframe {
+        min-height: 0 !important;
+    }
+
+    .node__map iframe {
+        height: auto;
+        aspect-ratio: 16 / 9;
+    }
+
+    .node__divider--labelled span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .preview-bar {
+        position: sticky;
+    }
+
+    .is-preview {
+        padding-top: 0;
+    }
+
     .node--mobile-font-size {
-        font-size: var(--node-mobile-font-size) !important;
+        font-size: clamp(10px, var(--node-mobile-font-size), 6vw) !important;
     }
 
     .node--mobile-text-align {
@@ -1746,31 +1811,31 @@ a:hover {
     }
 
     .node--mobile-padding {
-        padding: var(--node-mobile-padding) !important;
+        padding: clamp(0px, var(--node-mobile-padding), 8vw) !important;
     }
 
     .node--mobile-width {
-        width: var(--node-mobile-width) !important;
+        width: clamp(0px, var(--node-mobile-width), 100%) !important;
     }
 
     .node--mobile-height {
-        height: var(--node-mobile-height) !important;
+        height: clamp(0px, var(--node-mobile-height), 70vh) !important;
     }
 
     .node--canvas.node--mobile-x {
-        left: var(--node-mobile-x) !important;
+        left: clamp(-2rem, var(--node-mobile-x), 2rem) !important;
     }
 
     .node--canvas.node--mobile-y {
-        top: var(--node-mobile-y) !important;
+        top: clamp(-2rem, var(--node-mobile-y), 2rem) !important;
     }
 
     .node--canvas.node--mobile-w {
-        width: var(--node-mobile-w) !important;
+        width: clamp(0px, var(--node-mobile-w), 100%) !important;
     }
 
     .node--canvas.node--mobile-h {
-        height: var(--node-mobile-h) !important;
+        height: clamp(0px, var(--node-mobile-h), 70vh) !important;
     }
 }
 
@@ -1778,7 +1843,7 @@ a:hover {
 
 @media (min-width: 640px) {
     .node--tablet-font-size {
-        font-size: var(--node-tablet-font-size) !important;
+        font-size: min(var(--node-tablet-font-size), 6rem) !important;
     }
 
     .node--tablet-text-align {
@@ -1786,37 +1851,37 @@ a:hover {
     }
 
     .node--tablet-padding {
-        padding: var(--node-tablet-padding) !important;
+        padding: min(var(--node-tablet-padding), 6vw) !important;
     }
 
     .node--tablet-width {
-        width: var(--node-tablet-width) !important;
+        width: clamp(0px, var(--node-tablet-width), 100%) !important;
     }
 
     .node--tablet-height {
-        height: var(--node-tablet-height) !important;
+        height: clamp(0px, var(--node-tablet-height), 80vh) !important;
     }
 
     .node--canvas.node--tablet-x {
-        left: var(--node-tablet-x) !important;
+        left: clamp(-20rem, var(--node-tablet-x), 20rem) !important;
     }
 
     .node--canvas.node--tablet-y {
-        top: var(--node-tablet-y) !important;
+        top: clamp(-20rem, var(--node-tablet-y), 20rem) !important;
     }
 
     .node--canvas.node--tablet-w {
-        width: var(--node-tablet-w) !important;
+        width: clamp(0px, var(--node-tablet-w), 100%) !important;
     }
 
     .node--canvas.node--tablet-h {
-        height: var(--node-tablet-h) !important;
+        height: clamp(0px, var(--node-tablet-h), 80vh) !important;
     }
 }
 
 @media (min-width: 1024px) {
     .node--hidden-tablet {
-        display: revert !important;
+        display: block !important;
     }
 
     .node--hidden-desktop {
@@ -1824,7 +1889,7 @@ a:hover {
     }
 
     .node--desktop-font-size {
-        font-size: var(--node-desktop-font-size) !important;
+        font-size: min(var(--node-desktop-font-size), 6rem) !important;
     }
 
     .node--desktop-text-align {
@@ -1832,31 +1897,31 @@ a:hover {
     }
 
     .node--desktop-padding {
-        padding: var(--node-desktop-padding) !important;
+        padding: min(var(--node-desktop-padding), 6vw) !important;
     }
 
     .node--desktop-width {
-        width: var(--node-desktop-width) !important;
+        width: clamp(0px, var(--node-desktop-width), 100%) !important;
     }
 
     .node--desktop-height {
-        height: var(--node-desktop-height) !important;
+        height: clamp(0px, var(--node-desktop-height), 85vh) !important;
     }
 
     .node--canvas.node--desktop-x {
-        left: var(--node-desktop-x) !important;
+        left: clamp(-20rem, var(--node-desktop-x), 20rem) !important;
     }
 
     .node--canvas.node--desktop-y {
-        top: var(--node-desktop-y) !important;
+        top: clamp(-20rem, var(--node-desktop-y), 20rem) !important;
     }
 
     .node--canvas.node--desktop-w {
-        width: var(--node-desktop-w) !important;
+        width: clamp(0px, var(--node-desktop-w), 100%) !important;
     }
 
     .node--canvas.node--desktop-h {
-        height: var(--node-desktop-h) !important;
+        height: clamp(0px, var(--node-desktop-h), 85vh) !important;
     }
 }
 

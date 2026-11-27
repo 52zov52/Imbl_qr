@@ -403,15 +403,36 @@ final class PageDocument
             }
 
             $allowed = ['x', 'y', 'w', 'h', 'hidden', 'fontSize', 'textAlign', 'padding', 'width', 'height'];
+            $limits = [
+                'x' => [-320, 320],
+                'y' => [-320, 320],
+                'w' => [16, 2400],
+                'h' => [16, 2400],
+                'fontSize' => [10, 48],
+                'padding' => [0, 64],
+                'width' => [16, 2400],
+                'height' => [16, 2400],
+            ];
             $clean = [];
             foreach ($values as $key => $value) {
                 if (! in_array($key, $allowed, true)) {
                     continue;
                 }
 
-                $clean[$key] = $key === 'hidden'
-                    ? (bool) $value
-                    : (in_array($key, ['textAlign'], true) ? (string) $value : self::clampNumber($value, -5000, 12000));
+                if ($key === 'hidden') {
+                    $clean[$key] = (bool) $value;
+
+                    continue;
+                }
+
+                if ($key === 'textAlign') {
+                    $clean[$key] = (string) $value;
+
+                    continue;
+                }
+
+                [$min, $max] = $limits[$key] ?? [-5000, 12000];
+                $clean[$key] = self::clampNumber($value, $min, $max);
             }
             $result[$breakpoint] = $clean;
         }

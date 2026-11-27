@@ -100,6 +100,7 @@ npm audit --omit=dev --json
 | TEST-45 | Финальная интеграция всех аудитов 2026-11-27 | `vendor/bin/pint --dirty --format agent`, `php artisan test --compact`, `npm run typecheck`, `npm run build`, `composer audit --format=json`, `npm audit --audit-level=low`, `git diff --check` | Pint passed; **268 tests / 1521 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. Финальные хеши: `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css` | выполнено ✅ | 2026-11-27 | §5.2.10, §5.5 |
 | TEST-46 | Финальный browser smoke после интеграции | встроенный браузер OpenCode: `/`, `/catalog`, `/p/2plw8cgnyr`, `/admin` + 8 админских экранов, `/q/{draft_token}`, `/q/{published_token}` | Все экраны отрисованы, console errors 0; QR черновика дал 302 в каталог с видимым warning «Страница временно недоступна. QR-код остаётся прежним.»; QR опубликованной страницы — 302 на `/p/...?src=qr` и отдельный рост `scans`; логотип SVG загружен (`naturalWidth=121`) | выполнено ✅ | 2026-11-27 | §6.12 |
 | TEST-47 | Совместимость с PHP 8.4 для Beget | `composer why-not php 8.4.1`, `composer prohibits php 8.4.1`, `composer update endroid/qr-code -W`, полный PHPUnit/typecheck/build/Pint/audit/diff-check | До правок блокировал `endroid/qr-code 6.2.0 (php ^8.5)`; после даунгрейда на 6.1.3 (`php ^8.4`) оба `why-not`/`prohibits` сообщают «There is no installed package depending on php … not matching 8.4.1»; API `Builder`/`Color`/`Writer` сохранён | выполнено ✅ (резолв под 8.4.1; реальный PHP 8.4 на сервере не проверен) | 2026-11-27 | §5.2.11 |
+| TEST-48 | Адаптация опубликованных страниц под мобильные экраны 2026-11-27 | RED→GREEN PHPUnit, Pint, `npm run typecheck`, `npm run build`, `composer audit`, `npm audit`, `git diff --check`, browser 320/375 | RED: старый тест ожидал жёсткие `width:640px`/`height:420px`; GREEN: `width:min(100%,640px)` + `aspect-ratio:640/420`, clamp `12000→48/64/320/2400`, CSS-оверрайды для старых снимков. **271 tests / 1542 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. В браузере `/`, `/catalog`, `/p/2plw8cgnyr` — `scrollWidth == innerWidth` при 320/375; временно восстановленный старый снимок `/p/vz3dmvq7d0` — 0 выходов за вьюпорт, изображение 177/219 px вместо 1412 px | выполнено ✅ | 2026-11-27 | §5.2.12, §6.13 |
 
 ## 5. Командные проверки
 
@@ -532,6 +533,47 @@ There is no installed package depending on "php" in versions not matching 8.4.1
 
 Оговорка: локально проверки выполнялись на PHP 8.5.4, но резолв Composer и заявленные требования пакетов теперь совместимы с 8.4.1+. Точный patch PHP на Beget и сам деплой остаются неподтверждёнными (TEST-44, TEST-47).
 
+### 5.2.12 Адаптация опубликованных страниц под мобильные экраны (2026-11-27)
+
+До правок при ширине 320 px на `/p/vz3dmvq7d0` два `IMG` имели inline `object-fit:cover;width:1412px;height:253px;max-width:100%`, а родительский `FIGURE.node__image.node__image--cover` — `grid-template-columns:1412px`; правый край доходил до `right:1445`, появлялся горизонтальный скролл. Поведение зафиксировано в `DESIGN.md` до изменения рендера.
+
+Исправлено тремя уровнями: `PageDocument::normalizeResponsive()` получил per-field лимиты вместо общего диапазона `-5000..12000`; `partials/node.blade.php` выводит изображения как `width:min(100%,Npx)` + `aspect-ratio:N/M` + `height:auto`; `public.css` переводит canvas в поток на <1024 px и добавляет мобильные/таблетные override для старых снимков. `public_id`, `qr_token`, `published_document` и append-only версии не изменялись.
+
+```
+php artisan test --compact tests/Feature/PublicDocumentRenderTest.php
+RED: 2 failed — test_image_explicit_dimensions_are_applied_to_the_rendered_image ожидал style="width:640px;height:420px",
+     test_mobile_overrides_are_scoped_to_mobile_in_css… не находил новое clamp-правило
+GREEN: {"tool":"phpunit","result":"passed","tests":51,"passed":51,"assertions":324,"duration_ms":1335}
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+npm run typecheck
+> tsc --noEmit
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed.
+public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
+public/build/assets/public-JzWfI4pO.css           29.12 kB │ gzip:   6.36 kB
+public/build/assets/editor-CBqdxicx.js           374.58 kB │ gzip: 113.05 kB
+public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":271,"passed":271,"assertions":1542,"duration_ms":6252}
+
+composer audit --format=json
+{"advisories":[],"abandoned":[],"filter":[]}
+
+npm audit --audit-level=low
+found 0 vulnerabilities
+
+git diff --check
+(no output, exit 0)
+```
+
+Промежуточный полный прогон один раз упал с `ViteException: Unable to locate font CSS file from manifest` из-за параллельной пересборки ассетов; после завершения `npm run build` тот же прогон прошёл зелёным. Причина — гонка проверок, а не дефект приложения.
+
 ### 5.3 Найденные и исправленные дефекты
 
 - `ViteManifestNotFoundException` — собран Vite-манифест.
@@ -592,15 +634,15 @@ Timezone .. Europe/Moscow
 
 ### 5.5 Frontend
 
-Текущая сборка после финальной интеграции (2026-11-27): `admin-D6j20Sx-.css`, `public-DGjelKw7.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css`; детали и команды — §5.2.10. Хеши `admin-D6j20Sx-.css` / `public-BevwzLjc.css` из §5.2.7, `admin-46qvUbOv.css` / `public-BS_XB8jR.css` из §5.2.5 и `editor-BeyVM6l3.js` ниже относятся к предыдущим сборкам.
+Текущая сборка после адаптации published_document (2026-11-27): `admin-D6j20Sx-.css`, `public-JzWfI4pO.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css`; детали и команды — §5.2.12. Хеши `public-DGjelKw7.css` из §5.2.10, `public-BevwzLjc.css` из §5.2.7, `public-BS_XB8jR.css` из §5.2.5 и `editor-BeyVM6l3.js` ниже относятся к предыдущим сборкам.
 
 ```
 npm run build
 ✓ 30 modules transformed.
 public/build/manifest.json  2.08 kB
 public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
-public/build/assets/public-DGjelKw7.css           27.74 kB │ gzip:   5.92 kB
-public/build/assets/editor-CBqdxicx.js           372.69 kB │ gzip: 112.42 kB
+public/build/assets/public-JzWfI4pO.css           29.12 kB │ gzip:   6.36 kB
+public/build/assets/editor-CBqdxicx.js           374.58 kB │ gzip: 113.05 kB
 public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
 
 npm run typecheck
@@ -747,6 +789,13 @@ PNG сохранён из `/qr/nnlbrhwgzm.png`, декодирован `jsqr` + 
 - Админские экраны с тем же сеансом: `/admin`, `/admin/pages`, `/admin/pages/7/qr`, `/admin/pages/7/edit`, `/admin/pages/7/editor`, `/admin/users`, `/admin/templates`, `/admin/templates/create`, `/admin/settings`, `/admin/audit` — все открылись без console errors. На `/admin/pages/7/qr` показываются текущие URL страницы, а не устаревшая колонка `target_url`.
 - Редактор `/admin/pages/7/editor` открылся в режиме чтения из-за чужой активной блокировки: кнопки «Дублировать», «Отменить», «Повторить», «Сбросить», «Сохранить», «Опубликовать» честно отключены с пояснением в `title`; это ожидаемое поведение блокировки, а не скрытый no-op.
 - Для входа в админку локально временно устанавливался пароль суперадминистратора; после smoke исходный bcrypt-хеш (`$2y$12$7VEE…`) восстановлен через `php artisan tinker`.
+
+### 6.13 Мобильный smoke после адаптации published_document (2026-11-27)
+
+- Браузер OpenCode, эмуляция 320 и 375 px, сборка `public-JzWfI4pO.css`. `/`, `/catalog`, `/p/2plw8cgnyr` при обеих ширинах: `document.documentElement.scrollWidth === window.innerWidth` (320/320 и 375/375), элементов с `right > vw` или `left < -1` — 0; JS console errors 0.
+- Для проверки старого снимка страница id `4` (`/p/vz3dmvq7d0`) была временно снята с soft-delete. При 320/375 px: `scrollWidth == innerWidth`, 0 выходов за вьюпорт; проблемные `IMG` получили inline `width:min(100%,1412px);aspect-ratio:1412/253;height:auto;max-width:100%`, фактическая ширина 177/219 px вместо прежних 1412 px; `figure` и галерея — одна колонка `minmax(0,1fr)`, root — `position:relative`, `min-height:0`.
+- `/admin/pages` при 320/375 px сохраняет горизонтальную прокрутку только внутри `.table-wrap` (элементы таблицы выходят за вьюпорт), но `document.scrollWidth` остаётся равным `innerWidth`; редактор `/admin/pages/7/editor` — 0 выходов за вьюпорт.
+- После проверки страница id `4` возвращена в исходное soft-deleted состояние: `deleted_at = 2026-11-27 05:23:57`. Повторный smoke на актуальных URL: `/p/vz3dmvq7d0` → ожидаемые 404 и сетевые сообщения о 404, остальные публичные страницы — 200 без console errors.
 
 ## 7. Load smoke
 

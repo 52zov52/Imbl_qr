@@ -336,7 +336,7 @@ final class PublicDocumentRenderTest extends TestCase
         $this->assertStringNotContainsString('fetchpriority=', $lazy);
     }
 
-    public function test_image_explicit_dimensions_are_applied_to_the_rendered_image(): void
+    public function test_image_explicit_dimensions_render_as_fluid_width_and_ratio(): void
     {
         $html = $this->renderNode([
             'type' => 'image',
@@ -350,8 +350,10 @@ final class PublicDocumentRenderTest extends TestCase
 
         $this->assertStringContainsString('width="640"', $html);
         $this->assertStringContainsString('height="420"', $html);
-        $this->assertMatchesRegularExpression('/style="[^"]*width:\s*640px[^"]*"/', $html);
-        $this->assertMatchesRegularExpression('/style="[^"]*height:\s*420px[^"]*"/', $html);
+        $this->assertStringContainsString('width:min(100%,640px)', $html);
+        $this->assertStringContainsString('aspect-ratio:640/420', $html);
+        $this->assertStringContainsString('height:auto', $html);
+        $this->assertStringNotContainsString('height:420px', $html);
         $this->assertStringContainsString('max-width:100%', $html);
     }
 
@@ -471,9 +473,53 @@ final class PublicDocumentRenderTest extends TestCase
         $css = (string) file_get_contents(resource_path('css/public.css'));
         $this->assertStringContainsString('@media (max-width: 639px)', $css);
         $this->assertMatchesRegularExpression(
-            '/@media \(max-width: 639px\)\s*\{[^}]*\.node--mobile-font-size[^}]*\}/s',
+            '/@media \(max-width: 639px\).*?\.node--mobile-font-size\s*\{\s*font-size:\s*clamp\(10px, var\(--node-mobile-font-size\), 6vw\)/s',
             $css,
         );
+        $this->assertStringContainsString('@media (min-width: 640px)', $css);
+    }
+
+    public function test_images_render_with_fluid_width_and_kept_aspect_ratio(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'image',
+            'props' => ['src' => '/storage/campus.png', 'alt' => 'Корпус', 'width' => 1200, 'height' => 800],
+        ]);
+
+        $this->assertStringContainsString('width:min(100%,1200px)', $html);
+        $this->assertStringContainsString('aspect-ratio:1200/800', $html);
+        $this->assertStringContainsString('height:auto', $html);
+        $this->assertStringNotContainsString('height:800px', $html);
+    }
+
+    public function test_extreme_responsive_values_are_clamped_for_small_screens(): void
+    {
+        $html = $this->renderNode([
+            'type' => 'heading',
+            'props' => ['content' => 'Адаптивный заголовок'],
+            'responsive' => [
+                'mobile' => ['fontSize' => 12000, 'padding' => 12000, 'x' => 12000, 'w' => 12000],
+            ],
+        ]);
+
+        $this->assertStringContainsString('--node-mobile-font-size:48px', $html);
+        $this->assertStringContainsString('--node-mobile-padding:64px', $html);
+        $this->assertStringContainsString('--node-mobile-x:320px', $html);
+        $this->assertStringContainsString('--node-mobile-w:2400px', $html);
+        $this->assertStringNotContainsString('12000px', $html);
+    }
+
+    public function test_published_css_keeps_fixed_pixel_snapshots_inside_small_screens(): void
+    {
+        $css = (string) file_get_contents(resource_path('css/public.css'));
+
+        $this->assertStringContainsString('.node--styled {', $css);
+        $this->assertStringContainsString('grid-template-columns: minmax(0, 1fr) !important;', $css);
+        $this->assertStringContainsString('width: 100% !important;', $css);
+        $this->assertStringContainsString('height: auto !important;', $css);
+        $this->assertStringContainsString('repeat(auto-fit, minmax(min(100%, 150px), 1fr)) !important;', $css);
+        $this->assertStringContainsString('clamp(-2rem, var(--node-mobile-x), 2rem) !important;', $css);
+        $this->assertStringContainsString('position: relative !important;', $css);
     }
 
     public function test_document_background_blur_is_applied_to_the_overlay(): void
