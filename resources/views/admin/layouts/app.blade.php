@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0A4093">
+    <meta name="theme-color" content="#7A2020">
     <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <meta name="robots" content="noindex,nofollow">
-    <title>@yield('title', 'Админка') — QR-space</title>
+    <title>@yield('title', 'Админка') - Книга памяти: Символы Победы</title>
     @fonts
     @vite(['resources/css/app.css', 'resources/css/admin.css'])
     @stack('head')
@@ -21,7 +21,7 @@
             <header class="admin-topbar">
                 <div class="admin-topbar__title">
                     <h1>@yield('title', 'Админка')</h1>
-                    <span class="admin-topbar__hint">Панель управления QR-space</span>
+                    <span class="admin-topbar__hint">Панель управления: Книга памяти: Символы Победы</span>
                 </div>
                 <div class="admin-topbar__actions">
                     <a class="btn btn--sm" href="{{ route('home') }}">На сайт</a>
@@ -46,7 +46,7 @@
             </main>
 
             <footer class="admin-footer">
-                QR-space · Южный университет (ИУБиП) · служебный раздел
+                Книга памяти: Символы Победы · Южный университет (ИУБиП) · служебный раздел
             </footer>
         </div>
     </div>

@@ -9,10 +9,10 @@
 <footer class="site-footer">
     <div class="site-shell site-footer__grid">
         <div>
-            <div class="site-footer__title">Университет</div>
+            <div class="site-footer__title">Проект</div>
             <p class="site-footer__brand">
-                SOUTHERN UNIVERSITY (IMBL)
-                <span>ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>
+                КНИГА ПАМЯТИ: СИМВОЛЫ ПОБЕДЫ
+                <span>Южный университет (ИУБиП)</span>
             </p>
         </div>
         <div>
@@ -24,12 +24,13 @@
             <nav class="site-footer__links" aria-label="Навигация в подвале">
                 <a href="{{ url('/') }}">Главная</a>
                 <a href="{{ $catalogUrl }}">Каталог страниц</a>
-                <a href="{{ url('/') }}#how-it-works">Как это работает</a>
+                <a href="{{ url('/') }}#symbols">Символы памяти</a>
             </nav>
         </div>
     </div>
     <div class="site-shell site-footer__bottom">
-        <span>© {{ date('Y') }} Southern University (IMBL)</span>
-        <span>QR-space - цифровые страницы и QR-коды</span>
+        <span>© {{ date('Y') }} Южный университет (ИУБиП)</span>
+        <span>Каталог QR-страниц Южного университета (ИУБиП)</span>
+        <span>Иллюстрации: Wikimedia Commons, общественное достояние и CC0</span>
     </div>
 </footer>

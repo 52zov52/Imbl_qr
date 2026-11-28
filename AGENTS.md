@@ -178,9 +178,9 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Media, QR, storage
 
-- Лимиты загрузки: изображения ≤100 MB, видео ≤250 MB; только allowlist MIME-типов.
+- Лимиты загрузки: изображения ≤100 MB, видео ≤600 MB; только allowlist MIME-типов.
 - SVG санитизируется до записи. GD-варианты генерируются для растровых изображений; отсутствие GD не должно молча создавать небезопасные оригиналы.
-- Видео обрабатывается только очередью `ProcessVideo`. Если FFmpeg недоступен — `MediaStatus::Failed` и понятная причина, никогда не `ready`.
+- Видео по умолчанию остаётся оригиналом и сразу получает `ready` (`MEDIA_VIDEO_MODE=original`, без poster/SD/HD); в метаданных указывается, что обработка не выполнялась. При `MEDIA_VIDEO_MODE=queue` обработка идёт только через `ProcessVideo`, отсутствие FFmpeg → `MediaStatus::Failed` с причиной. Задание, не взятое воркером за `MEDIA_PROCESSING_TIMEOUT_MINUTES`, watchdog переводит в `Failed` (в режиме `original` — в `ready` с оригиналом).
 - Диск по умолчанию — локальный `public`; S3-совместимый диск и CDN включаются только env-переменными. Не предполагать, что у аккаунта есть S3, CDN, Redis, root или свой домен.
 
 ## Hosting and verification honesty

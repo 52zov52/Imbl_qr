@@ -6,10 +6,10 @@
         : (\Illuminate\Support\Facades\Route::has('public.catalog')
             ? route('public.catalog')
             : url('/catalog'));
-    $pageTitle = ! empty($seo['title']) && is_string($seo['title']) ? $seo['title'] : 'Каталог страниц — Southern University (IMBL)';
+    $pageTitle = ! empty($seo['title']) && is_string($seo['title']) ? $seo['title'] : 'Каталог страниц - Книга памяти: Символы Победы';
     $pageDescription = ! empty($seo['description']) && is_string($seo['description'])
         ? $seo['description']
-        : 'Поиск публичных страниц Южного университета (ИУБиП) по категориям и тегам.';
+        : 'Поиск страниц проекта «Книга памяти: Символы Победы» по названию, категории и тегу.';
     $ogImage = ! empty($seo['ogImage']) && is_string($seo['ogImage'])
         ? \App\Support\SafeUrl::sanitize($seo['ogImage'])
         : null;
@@ -21,7 +21,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0A4093">
+    <meta name="theme-color" content="#7A2020">
     <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
@@ -33,6 +33,8 @@
     <meta property="og:url" content="{{ $catalogUrl }}">
     @if ($ogImage !== null)
         <meta property="og:image" content="{{ $ogImage }}">
+    @else
+        <meta property="og:image" content="{{ asset('images/victory/sambek-monument.jpg') }}">
     @endif
 
     @fonts
@@ -45,9 +47,9 @@
     <main id="main-content">
         <section class="catalog-head" aria-labelledby="catalog-title">
             <div class="site-shell">
-                <span class="eyebrow">SOUTHERN UNIVERSITY (IMBL)</span>
+                <span class="eyebrow">КНИГА ПАМЯТИ: СИМВОЛЫ ПОБЕДЫ</span>
                 <h1 class="catalog-head__title" id="catalog-title">Каталог страниц</h1>
-                <p class="section__lead">Найдите нужный материал по названию, категории или тегу.</p>
+                <p class="section__lead">Поиск по названию, категории и тегу поможет найти страницу мемориала или символа.</p>
             </div>
         </section>
 
@@ -156,8 +158,8 @@
             @else
                 <div class="empty-state">
                     <span class="empty-state__icon" aria-hidden="true">⌕</span>
-                    <h2>Ничего не найдено</h2>
-                    <p>Попробуйте изменить запрос или сбросить фильтры.</p>
+                    <h2>Страницы не найдены</h2>
+                    <p>Измените запрос или сбросьте фильтры, чтобы увидеть весь каталог.</p>
                     <a class="button button--secondary" href="{{ $catalogUrl }}">Сбросить фильтры</a>
                 </div>
             @endif

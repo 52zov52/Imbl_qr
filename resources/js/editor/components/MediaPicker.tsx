@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { EditorApi } from '../api';
-import { errorMessage } from '../api';
+import { errorCode, errorMessage } from '../api';
 import type { MediaAsset, MediaPagination, MediaSelection } from '../types';
 import { isValidVariantKey, safeUrl } from '../types';
 import { Icon } from './Toolbar';
@@ -9,6 +9,8 @@ export interface MediaPickerProps {
     api: EditorApi;
     canEdit: boolean;
     accept?: string;
+    imageMaxBytes: number;
+    videoMaxBytes: number;
     onClose(): void;
     onSelect(selection: MediaSelection): void;
     onNotice(message: string, kind: 'success' | 'error' | 'info'): void;
@@ -131,7 +133,7 @@ function mediaStatusLabel(status: string): string {
         return 'ошибка обработки';
     }
     if (status === 'processing') {
-        return 'обрабатывается';
+        return 'в очереди обработки';
     }
 
     return status;
@@ -151,9 +153,24 @@ function assetSize(bytes: number | null): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatLimit(bytes: number): string {
+    return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function maxBytesForFile(file: File, imageMaxBytes: number, videoMaxBytes: number): number | null {
+    if (file.type.startsWith('video/') || /\.(mp4|webm)$/i.test(file.name)) {
+        return videoMaxBytes;
+    }
+    if (file.type.startsWith('image/')) {
+        return imageMaxBytes;
+    }
+
+    return null;
+}
+
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, onNotice }: MediaPickerProps) {
+export function MediaPicker({ api, canEdit, accept = '*/*', imageMaxBytes, videoMaxBytes, onClose, onSelect, onNotice }: MediaPickerProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -167,11 +184,13 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState<number | null>(null);
     const [dragActive, setDragActive] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [uploadedIds, setUploadedIds] = useState<Set<string>>(() => new Set());
     const requestRef = useRef(0);
     const uploadRef = useRef(0);
+    const abortRef = useRef<AbortController | null>(null);
     const localAssetsRef = useRef<Map<string, MediaAsset>>(new Map());
 
     useEffect(() => {
@@ -268,15 +287,34 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
 
             return;
         }
+        const maxBytes = maxBytesForFile(file, imageMaxBytes, videoMaxBytes);
+        if (maxBytes !== null && file.size > maxBytes) {
+            const message = `Файл «${file.name}» слишком большой. Максимум: ${formatLimit(maxBytes)}.`;
+            setError(message);
+            onNotice(message, 'error');
+
+            return;
+        }
+
         const uploadId = uploadRef.current + 1;
+        const controller = new AbortController();
         uploadRef.current = uploadId;
+        abortRef.current = controller;
         setUploading(true);
+        setUploadProgress(0);
         setError(null);
         requestRef.current += 1;
         setLoading(false);
         setLoadingMore(false);
         try {
-            const asset = await api.uploadMedia(file);
+            const asset = await api.uploadMedia(file, {
+                onProgress: (percent) => {
+                    if (uploadId === uploadRef.current) {
+                        setUploadProgress(percent);
+                    }
+                },
+                signal: controller.signal,
+            });
             if (uploadId !== uploadRef.current) {
                 return;
             }
@@ -287,7 +325,7 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
             onNotice(
                 asset.status === 'ready'
                     ? `Файл «${asset.name}» загружен`
-                    : `Файл «${asset.name}» загружен и обрабатывается. Он появится в списке после обработки.`,
+                    : `Файл «${asset.name}» загружен. Обработка видео выполняется очередью; статус появится здесь после завершения.`,
                 asset.status === 'ready' ? 'success' : 'info',
             );
         } catch (caught) {
@@ -295,11 +333,14 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                 return;
             }
             const message = errorMessage(caught);
-            setError(message);
-            onNotice(message, 'error');
+            const aborted = errorCode(caught) === 'UPLOAD_ABORTED';
+            setError(aborted ? null : message);
+            onNotice(message, aborted ? 'info' : 'error');
         } finally {
             if (uploadId === uploadRef.current) {
                 setUploading(false);
+                setUploadProgress(null);
+                abortRef.current = null;
             }
         }
     };
@@ -417,8 +458,15 @@ export function MediaPicker({ api, canEdit, accept = '*/*', onClose, onSelect, o
                     />
                     <Icon name="upload" />
                     <span>{uploading ? 'Загрузка…' : 'Перетащите файл сюда или нажмите для выбора'}</span>
-                    <small>Изображения до 100 MB, видео до 250 MB · {accept === '*/*' ? 'все поддерживаемые форматы' : accept}</small>
+                    <small>Изображения до {formatLimit(imageMaxBytes)}, видео до {formatLimit(videoMaxBytes)} · {accept === '*/*' ? 'все поддерживаемые форматы' : accept}</small>
                 </label>
+                {uploading ? (
+                    <div className="ed-upload-progress" role="status" aria-live="polite">
+                        <progress id="ed-media-upload-progress" max={100} value={uploadProgress ?? 0} aria-label="Прогресс загрузки файла" />
+                        <span>{uploadProgress === null ? 'Загрузка…' : `Загрузка… ${uploadProgress}%`}</span>
+                        <button type="button" className="ed-btn ed-btn--tiny" onClick={() => abortRef.current?.abort()}>Отменить загрузку</button>
+                    </div>
+                ) : null}
 
                 {loading ? <p className="ed-empty" role="status" aria-busy="true">Загрузка списка…</p> : null}
                 {!loading && visibleAssets.length === 0 && !error ? <p className="ed-empty">Ничего не найдено. Измените запрос или загрузите файл.</p> : null}

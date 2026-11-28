@@ -25,14 +25,14 @@ export interface CanvasProps {
 function pageBackgroundStyle(background: PageBackground): CSSProperties {
     if (background.type === 'gradient' || background.type === 'pattern') {
         return {
-            backgroundImage: `linear-gradient(${numberValue(background.angle, 135)}deg, ${safeColor(background.gradientFrom, '#0A4093')}, ${safeColor(background.gradientTo, '#F24944')})`,
+            backgroundImage: `linear-gradient(${numberValue(background.angle, 135)}deg, ${safeColor(background.gradientFrom, '#7A2020')}, ${safeColor(background.gradientTo, '#3A1C18')})`,
         };
     }
     if (background.type === 'image') {
         return {};
     }
 
-    return { backgroundColor: safeColor(background.color, '#F2F7FF') };
+    return { backgroundColor: safeColor(background.color, '#FAF3E7') };
 }
 
 /** Mirrors the image/overlay markup in views/public/page.blade.php. */
@@ -54,7 +54,7 @@ function PageBackgroundLayers({ background }: { background: PageBackground }) {
                 <span
                     className="ed-page-bg-overlay"
                     style={{
-                        backgroundColor: safeColor(background.overlayColor, '#0A4093'),
+                        backgroundColor: safeColor(background.overlayColor, '#3A1C18'),
                         opacity: overlayOpacity,
                         ...(blur > 0 ? { backdropFilter: `blur(${Math.round(blur)}px)` } : {}),
                     }}

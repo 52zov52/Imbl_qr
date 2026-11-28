@@ -7,10 +7,10 @@
             : url('/catalog'));
     $pageTitle = ! empty($seo['title']) && is_string($seo['title'])
         ? $seo['title']
-        : 'QR-space - цифровые страницы Southern University (IMBL)';
+        : 'Книга памяти: Символы Победы - цифровые страницы Южного университета (ИУБиП)';
     $pageDescription = ! empty($seo['description']) && is_string($seo['description'])
         ? $seo['description']
-        : 'Каталог публичных страниц Южного университета (ИУБиП): QR-коды, описания и актуальная информация.';
+        : 'Страницы проекта «Книга памяти: Символы Победы» о Самбекских высотах, Знамени Победы и георгиевской ленте.';
     $ogImage = ! empty($seo['ogImage']) && is_string($seo['ogImage'])
         ? \App\Support\SafeUrl::sanitize($seo['ogImage'])
         : null;
@@ -21,7 +21,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0A4093">
+    <meta name="theme-color" content="#7A2020">
     <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
@@ -33,6 +33,8 @@
     <meta property="og:url" content="{{ url('/') }}">
     @if ($ogImage !== null)
         <meta property="og:image" content="{{ $ogImage }}">
+    @else
+        <meta property="og:image" content="{{ asset('images/victory/sambek-monument.jpg') }}">
     @endif
 
     @fonts
@@ -47,28 +49,23 @@
                 <div class="hero__content">
                     <span class="eyebrow">ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>
                     <span class="tag tag--hero">Самбекские высоты</span>
-                    <h1 class="hero__title" id="hero-title">Страницы университета - всегда под рукой</h1>
-                    <p class="hero__lead">
-                        Отсканируйте QR-код или найдите нужную страницу в каталоге. Коротко, официально и без лишнего шума.
-                    </p>
+                    <h1 class="hero__title" id="hero-title">Книга памяти: Символы Победы</h1>
                     <div class="hero__actions">
                         <a class="button button--primary" href="{{ $catalogUrl }}">Перейти в каталог</a>
-                        <a class="button button--secondary" href="#how-it-works">Как это работает</a>
+                        <a class="button button--secondary" href="#symbols">Символы памяти</a>
                         <a class="button button--quiet" href="{{ route('admin.login') }}">Вход для администрации</a>
                     </div>
-                    <p class="hero__aside">Официальные страницы и QR-коды - в одном каталоге без лишнего шума.</p>
                 </div>
-                <div class="hero__visual" aria-hidden="true">
-                    <div class="hero__panel">
-                        <span class="hero__panel-kicker">ПУБЛИЧНАЯ СТРАНИЦА</span>
-                        <span class="hero__panel-title"></span>
-                        <span class="hero__panel-line"></span>
-                        <span class="hero__panel-line hero__panel-line--short"></span>
-                        <span class="hero__panel-pills"><i></i><i></i><i></i></span>
-                        <span class="hero__panel-metric"><strong>24/7</strong><small>доступно по ссылке</small></span>
-                    </div>
-                    <span class="hero__badge hero__badge--top">Актуально</span>
-                    <span class="hero__badge hero__badge--bottom">Официально</span>
+                <div class="hero__visual">
+                    <figure class="hero__photo">
+                        <img src="{{ asset('images/victory/sambek-monument.jpg') }}"
+                             alt="Памятник на мемориальном комплексе «Самбекские высоты»"
+                             width="1600" height="1067" decoding="async" fetchpriority="high">
+                        <figcaption>Мемориал «Самбекские высоты», Таганрог</figcaption>
+                    </figure>
+                    <img class="hero__ribbon" src="{{ asset('images/victory/st-george-ribbon.svg') }}"
+                         alt="" width="724" height="1006" decoding="async">
+                    <span class="hero__badge hero__badge--top">1941-1945</span>
                 </div>
             </div>
         </section>
@@ -76,8 +73,8 @@
         <section class="section" aria-labelledby="stats-title">
             <div class="site-shell">
                 <div class="section__head">
-                    <h2 class="section__title" id="stats-title">Каталог в цифрах</h2>
-                    <p class="section__lead">Открытые страницы, просмотры и сканирования QR-кодов.</p>
+                    <h2 class="section__title" id="stats-title">Что опубликовано</h2>
+                    <p class="section__lead">Количество страниц, просмотров и сканирований QR-кодов в каталоге.</p>
                 </div>
                 <div class="stats">
                     <div class="stat">
@@ -99,8 +96,8 @@
         <section class="section" aria-labelledby="featured-title">
             <div class="site-shell">
                 <div class="section__head">
-                    <h2 class="section__title" id="featured-title">Рекомендуемые страницы</h2>
-                    <p class="section__lead">Последние опубликованные страницы каталога.</p>
+                    <h2 class="section__title" id="featured-title">Новые страницы</h2>
+                    <p class="section__lead">Последние опубликованные материалы каталога.</p>
                 </div>
 
                 @if ($featuredPages->isNotEmpty())
@@ -131,33 +128,44 @@
                 @else
                     <div class="empty-state">
                         <span class="empty-state__icon" aria-hidden="true">▦</span>
-                        <h2>Пока нет рекомендуемых страниц</h2>
-                        <p>Загляните в каталог - там собраны все опубликованные материалы.</p>
+                        <h2>Опубликованных страниц пока нет</h2>
+                        <p>После публикации материал появится здесь и в каталоге.</p>
                         <a class="button button--secondary" href="{{ $catalogUrl }}">Открыть каталог</a>
                     </div>
                 @endif
             </div>
         </section>
 
-        <section class="section section--tint" id="how-it-works" aria-labelledby="how-title">
+        <section class="section section--tint" id="symbols" aria-labelledby="symbols-title">
             <div class="site-shell">
                 <div class="section__head">
-                    <h2 class="section__title" id="how-title">Как это работает</h2>
-                    <p class="section__lead">Три шага от QR-кода до нужной информации.</p>
+                    <h2 class="section__title" id="symbols-title">Символы памяти</h2>
                 </div>
-                <div class="steps">
-                    <div class="step">
-                        <h3>Найдите страницу</h3>
-                        <p>Воспользуйтесь каталогом, поиском или фильтрами по категориям и тегам.</p>
-                    </div>
-                    <div class="step">
-                        <h3>Отсканируйте код</h3>
-                        <p>QR-код ведёт на постоянный адрес страницы и не меняется при обновлении публикации.</p>
-                    </div>
-                    <div class="step">
-                        <h3>Сохраните ссылку</h3>
-                        <p>Кнопка копирования и печатная версия помогут использовать материал повторно.</p>
-                    </div>
+                <div class="symbols-grid">
+                    <article class="symbol-card">
+                        <div class="symbol-card__media symbol-card__media--ribbon">
+                            <img src="{{ asset('images/victory/st-george-ribbon.svg') }}"
+                                 alt="Георгиевская лента" width="724" height="1006" loading="lazy">
+                        </div>
+                        <h3>Георгиевская лента</h3>
+                        <p>Чёрно-оранжевая лента ордена Святого Георгия, знак памяти о подвиге солдат.</p>
+                    </article>
+                    <article class="symbol-card">
+                        <div class="symbol-card__media">
+                            <img src="{{ asset('images/victory/victory-banner.jpg') }}"
+                                 alt="Знамя Победы" width="1600" height="892" loading="lazy">
+                        </div>
+                        <h3>Знамя Победы</h3>
+                        <p>Флаг 150-й стрелковой дивизии, водружённый над Рейхстагом в мае 1945 года.</p>
+                    </article>
+                    <article class="symbol-card">
+                        <div class="symbol-card__media">
+                            <img src="{{ asset('images/victory/sambek-monument.jpg') }}"
+                                 alt="Мемориальный комплекс «Самбекские высоты»" width="1600" height="1067" loading="lazy">
+                        </div>
+                        <h3>Самбекские высоты</h3>
+                        <p>Мемориальный комплекс у Таганрога на месте боёв Миусского фронта.</p>
+                    </article>
                 </div>
             </div>
         </section>

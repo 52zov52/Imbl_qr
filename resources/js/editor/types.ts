@@ -138,6 +138,7 @@ export interface MountConfig {
     previewUrl: string;
     csrf: string;
     autosaveSeconds: number;
+    mediaLimits: { imageBytes: number; videoBytes: number };
     versionNumber: number | null;
     publishedAt: string | null;
     document: PageDocument;
@@ -297,7 +298,7 @@ const NODE_DEFAULTS: Partial<Record<NodeType, { name: string; props?: Record<str
     callout: {
         name: 'Выноска',
         props: { title: 'Важно', content: 'Важная информация', tone: 'info' },
-        styles: { padding: 16, borderRadius: 8, backgroundColor: '#F2F7FF', borderWidth: 1, borderColor: '#0A4093' },
+        styles: { padding: 16, borderRadius: 8, backgroundColor: '#FAF3E7', borderWidth: 1, borderColor: '#7A2020' },
     },
     image: { name: 'Изображение', props: { src: '', alt: '', caption: '', fit: 'cover', radius: 0, loading: 'lazy', variants: {}, imageVariants: {} }, styles: { objectFit: 'cover' } },
     gallery: { name: 'Галерея', props: { items: [{ src: '', alt: '', caption: '' }], columns: 2, caption: '' }, styles: { display: 'grid', gridColumns: 2, gap: 12 } },
@@ -309,7 +310,7 @@ const NODE_DEFAULTS: Partial<Record<NodeType, { name: string; props?: Record<str
     card: { name: 'Карточка', props: { title: 'Карточка', subtitle: '', content: 'Краткое описание', href: '', icon: '' }, styles: { padding: 20, borderRadius: 10, boxShadow: true } },
     accordion: { name: 'Аккордеон', props: { items: [{ title: 'Вопрос', content: 'Ответ' }], title: '' } },
     divider: { name: 'Разделитель', props: { orientation: 'horizontal', label: '' }, styles: { borderWidth: 1, borderColor: '#D8E2F0', margin: 16 } },
-    icon: { name: 'Иконка', props: { name: 'star', size: 24, color: '#0A4093', label: 'Иконка' } },
+    icon: { name: 'Иконка', props: { name: 'star', size: 24, color: '#7A2020', label: 'Иконка' } },
     spacer: { name: 'Отступ', props: { height: 32 }, styles: { height: 32 } },
     map: { name: 'Карта', props: { address: '', src: '', title: 'Карта проезда' } },
     embed: { name: 'Встраиваемый контент', props: { src: '', title: 'Встроенный контент', aspect: '16 / 9' } },
@@ -342,12 +343,12 @@ export function createEmptyDocument(): PageDocument {
         title: 'Новая страница',
         background: {
             type: 'color',
-            color: '#F7F9FC',
-            gradientFrom: '#0A4093',
-            gradientTo: '#F24944',
+            color: '#FAF3E7',
+            gradientFrom: '#7A2020',
+            gradientTo: '#3A1C18',
             angle: 135,
             imageUrl: null,
-            overlayColor: '#0A4093',
+            overlayColor: '#3A1C18',
             overlayOpacity: 0.15,
             blur: 0,
         },

@@ -49,7 +49,9 @@ return [
     'media' => [
         'disk' => env('MEDIA_DISK', 'public'),
         'image_max_kb' => 102400,
-        'video_max_kb' => 256000,
+        'video_max_kb' => 614400,
+        'video_mode' => env('MEDIA_VIDEO_MODE', 'original'),
+        'processing_timeout_minutes' => env('MEDIA_PROCESSING_TIMEOUT_MINUTES', 30),
         'ffmpeg_path' => env('FFMPEG_PATH', 'ffmpeg'),
     ],
 

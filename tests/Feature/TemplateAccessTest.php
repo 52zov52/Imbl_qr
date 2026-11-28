@@ -94,7 +94,7 @@ final class TemplateAccessTest extends TestCase
         $this->actingAs($user)->delete(route('admin.templates.destroy', $template))->assertForbidden();
 
         $fresh = $template->fresh();
-        $this->assertSame('Информационная страница', $fresh->name);
+        $this->assertSame('О мемориале', $fresh->name);
         $this->assertEquals($originalDocument, $fresh->document);
     }
 

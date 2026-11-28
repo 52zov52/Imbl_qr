@@ -15,7 +15,7 @@ final class UploadMediaRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['required', 'file', 'max:256000'],
+            'file' => ['required', 'file', 'max:'.(int) config('services.media.video_max_kb', 614400)],
         ];
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Деплой QR-space на Beget shared по SSH + tar.
+# Деплой проекта «Книга памяти: Символы Победы» на Beget shared по SSH + tar.
 # Запуск из Git Bash / WSL / Linux / macOS: bash deploy-beget.sh
 #
 # Обязательные переменные окружения:
@@ -16,7 +16,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Деплой QR-space на Beget shared по SSH + tar.
+Деплой проекта «Книга памяти: Символы Победы» на Beget shared по SSH + tar.
 Запуск из Git Bash / WSL / Linux / macOS: bash deploy-beget.sh
 
 Обязательные переменные окружения:
@@ -131,7 +131,7 @@ BEGET_DRY_RUN="${BEGET_DRY_RUN:-0}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-[[ -f artisan && -f composer.json && -d public ]] || fail "Запустите скрипт из корня проекта QR-space."
+[[ -f artisan && -f composer.json && -d public ]] || fail "Запустите скрипт из корня проекта «Книга памяти: Символы Победы»."
 
 require_cmd npm
 require_cmd ssh

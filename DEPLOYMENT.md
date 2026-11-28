@@ -1,4 +1,4 @@
-# DEPLOYMENT — QR-space
+# DEPLOYMENT — Книга памяти: Символы Победы
 
 Документ описывает **целевой** процесс развёртывания. На дату 2026-11-27 реальный деплой не выполнялся; локально проверены только синтаксис и два dry-run `deploy-beget.sh` (TEST-39), все остальные пункты ниже — команды, а не подтверждённые результаты.
 
@@ -82,6 +82,7 @@ bash deploy-beget.sh
    MEDIA_DISK=public
    BACKUP_DISK=backups
    QUEUE_CONNECTION=database
+   MEDIA_VIDEO_MODE=original     # original — видео сразу доступно; queue — только с FFmpeg и воркером
    FFMPEG_PATH=/path/to/ffmpeg   # только если бинарник реально найден
    # S3_*/REDIS_* — только после подтверждения доступа
    ```
@@ -103,7 +104,7 @@ bash deploy-beget.sh
    * * * * * cd /path/to/qr-space && php artisan schedule:run >> /dev/null 2>&1
    ```
 
-   Для database queue без постоянного воркера в расписании можно использовать `queue:work --stop-when-empty` каждую минуту; это компромисс задержки и надёжности, который нужно проверить на нагрузке.
+   Для database queue без постоянного воркера в расписании можно использовать `queue:work --stop-when-empty` каждую минуту; это компромисс задержки и надёжности, который нужно проверить на нагрузке. Расписание также вызывает `media:fail-stale-processing` каждые 15 минут: в режиме `queue` видео, которое воркер не взял за `MEDIA_PROCESSING_TIMEOUT_MINUTES`, переходит в `Failed` с причиной; в режиме `original` зависшие ассеты получают `ready` и оригинальный файл.
 
 7. Создать первого Super Admin:
 

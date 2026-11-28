@@ -723,7 +723,7 @@ function EditorApp(props: EditorAppProps) {
             source[path.variantKey] = selection.url;
             dispatch({ type: 'UPDATE_NODE', id: node.id, patch: { props: { [path.key]: source } } });
         } else if (path.scope === 'propBackground') {
-            const source = asRecord(node.props.background) ?? { type: 'color', color: '#0A4093' };
+            const source = asRecord(node.props.background) ?? { type: 'color', color: '#7A2020' };
             source[path.imageKey] = selection.url;
             if (path.imageKey === 'imageUrl') {
                 source.type = 'image';
@@ -1069,6 +1069,8 @@ function EditorApp(props: EditorAppProps) {
                     api={api}
                     canEdit={canEdit}
                     accept={mediaAcceptValue}
+                    imageMaxBytes={props.mediaLimits.imageBytes}
+                    videoMaxBytes={props.mediaLimits.videoBytes}
                     onClose={() => setMediaTarget(null)}
                     onSelect={applyMediaSelection}
                     onNotice={(message, kind) => setToast({ kind, message })}
@@ -1106,6 +1108,12 @@ function isPageDocument(value: unknown): value is PageDocument {
         && candidate.nodes.every((node) => node !== null && typeof node === 'object' && typeof node.id === 'string');
 }
 
+function mediaLimitBytes(raw: string | undefined, fallbackKb: number): number {
+    const kilobytes = Number(raw ?? fallbackKb);
+
+    return (Number.isFinite(kilobytes) && kilobytes > 0 ? kilobytes : fallbackKb) * 1024;
+}
+
 function readMount(): { config: EditorAppProps } | { error: string } {
     const element = document.getElementById('qr-editor');
     if (!element) {
@@ -1137,6 +1145,10 @@ function readMount(): { config: EditorAppProps } | { error: string } {
             previewUrl: element.dataset.previewUrl ?? '',
             csrf: element.dataset.csrf ?? '',
             autosaveSeconds: Number.isFinite(autosaveRaw) && autosaveRaw > 0 ? autosaveRaw : 8,
+            mediaLimits: {
+                imageBytes: mediaLimitBytes(element.dataset.imageMaxKb, 102400),
+                videoBytes: mediaLimitBytes(element.dataset.videoMaxKb, 614400),
+            },
             versionNumber: Number.isFinite(versionRaw) && versionRaw > 0 ? versionRaw : null,
             publishedAt: publishedAt === '' ? null : publishedAt,
             document: documentData,

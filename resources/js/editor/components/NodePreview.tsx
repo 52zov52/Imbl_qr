@@ -251,14 +251,14 @@ function nodeBackgroundStyle(background: Record<string, unknown>): CSSProperties
         ? background.type
         : 'color';
     if (type === 'gradient' || type === 'pattern') {
-        const from = safeColor(background.gradientFrom, '#0A4093');
-        const to = safeColor(background.gradientTo, '#F24944');
+        const from = safeColor(background.gradientFrom, '#7A2020');
+        const to = safeColor(background.gradientTo, '#3A1C18');
         const angle = Math.max(0, Math.min(360, Math.round(numberValue(background.angle, 135))));
 
         return { backgroundImage: `linear-gradient(${angle}deg, ${from}, ${to})` };
     }
     if (type === 'color') {
-        return { backgroundColor: safeColor(background.color, '#F7F9FC') };
+        return { backgroundColor: safeColor(background.color, '#FAF3E7') };
     }
 
     return {};
@@ -856,7 +856,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
             const size = Math.max(12, Math.min(72, numberValue(props.size, 24)));
             body = (
                 <div className="ed-pv-icon-wrap">
-                    <span className="ed-pv-icon" style={{ color: safeColor(props.color, '#0A4093'), fontSize: `${size}px` }} aria-hidden="true">
+                    <span className="ed-pv-icon" style={{ color: safeColor(props.color, '#7A2020'), fontSize: `${size}px` }} aria-hidden="true">
                         {ICON_GLYPHS[name] ?? '•'}
                     </span>
                     <EditableText value={plainText(props.label) || name} canEdit={editable} className="ed-sr-only" label="Подпись иконки для экранного диктора" onCommit={edit('label')} />
@@ -926,7 +926,7 @@ export function NodePreview({ node, device = 'desktop', canEdit = false, onEditT
                         <span
                             className="ed-pv-bg-overlay"
                             style={{
-                                backgroundColor: safeColor(background.overlayColor, '#0A4093'),
+                                backgroundColor: safeColor(background.overlayColor, '#3A1C18'),
                                 opacity: Math.max(0, Math.min(1, numberValue(background.overlayOpacity, 0))),
                             }}
                             aria-hidden="true"

@@ -114,8 +114,32 @@ final class MediaUploadTest extends TestCase
         $this->assertStringContainsString('<rect', $stored);
     }
 
+    public function test_video_is_ready_as_original_without_processing_by_default(): void
+    {
+        Storage::fake('public');
+        Queue::fake([ProcessVideo::class]);
+        $admin = User::factory()->create();
+        $file = UploadedFile::fake()->create('original.mp4', 16, 'video/mp4');
+
+        $response = $this->actingAs($admin)->post(
+            route('api.v1.admin.media.store'),
+            ['file' => $file],
+            ['Accept' => 'application/json'],
+        );
+
+        $response->assertCreated();
+        $response->assertJsonPath('data.status', MediaStatus::Ready->value);
+        $response->assertJsonPath('data.variants', []);
+
+        $asset = MediaAsset::query()->where('original_name', 'original.mp4')->firstOrFail();
+        $this->assertSame(MediaStatus::Ready, $asset->status);
+        $this->assertStringContainsString('оригинал', mb_strtolower((string) ($asset->metadata['video']['note'] ?? '')));
+        Queue::assertNotPushed(ProcessVideo::class);
+    }
+
     public function test_video_upload_dispatches_processing_with_the_asset_id(): void
     {
+        config()->set('services.media.video_mode', 'queue');
         Storage::fake('public');
         Queue::fake([ProcessVideo::class]);
         $admin = User::factory()->create();
@@ -139,6 +163,34 @@ final class MediaUploadTest extends TestCase
         $asset = MediaAsset::query()->where('original_name', 'lecture.mp4')->firstOrFail();
         $this->assertSame(MediaStatus::Processing, $asset->status);
         Queue::assertPushed(ProcessVideo::class, fn (ProcessVideo $job): bool => $job->mediaAssetId === $asset->id);
+    }
+
+    public function test_video_limit_is_600_mb_from_config(): void
+    {
+        Storage::fake('public');
+        Queue::fake([ProcessVideo::class]);
+        $admin = User::factory()->create();
+        $maxKilobytes = (int) config('services.media.video_max_kb');
+        $this->assertSame(614400, $maxKilobytes);
+
+        $response = $this->actingAs($admin)->post(
+            route('api.v1.admin.media.store'),
+            ['file' => UploadedFile::fake()->create('at-limit.mp4', $maxKilobytes, 'video/mp4')],
+            ['Accept' => 'application/json'],
+        );
+
+        $response->assertCreated();
+        $response->assertJsonPath('data.sizeBytes', $maxKilobytes * 1024);
+
+        $tooLarge = $this->actingAs($admin)->post(
+            route('api.v1.admin.media.store'),
+            ['file' => UploadedFile::fake()->create('over-limit.mp4', $maxKilobytes + 1, 'video/mp4')],
+            ['Accept' => 'application/json'],
+        );
+
+        $tooLarge->assertUnprocessable();
+        $tooLarge->assertJsonPath('error.code', 'VALIDATION_ERROR');
+        $this->assertDatabaseCount('media_assets', 1);
     }
 
     public function test_video_processing_fails_honestly_when_ffmpeg_is_unavailable(): void

@@ -563,7 +563,7 @@ function Field({
 }) {
     const id = useId();
     const openMedia = useContext(MediaPickContext);
-    const normalizedColor = safeColor(value, '#0A4093');
+    const normalizedColor = safeColor(value, '#7A2020');
     const displayValue = type === 'color' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(normalizedColor) ? normalizedColor : value;
 
     return (
@@ -1026,12 +1026,12 @@ function BackgroundPropEditor({
     const base = {
         ...record,
         type,
-        color: safeColor(record.color, '#F7F9FC'),
-        gradientFrom: safeColor(record.gradientFrom, '#0A4093'),
-        gradientTo: safeColor(record.gradientTo, '#F24944'),
+        color: safeColor(record.color, '#FAF3E7'),
+        gradientFrom: safeColor(record.gradientFrom, '#7A2020'),
+        gradientTo: safeColor(record.gradientTo, '#3A1C18'),
         angle: Math.max(0, Math.min(360, Math.round(numberValue(record.angle, 135)))),
         imageUrl: typeof record.imageUrl === 'string' ? record.imageUrl : '',
-        overlayColor: safeColor(record.overlayColor, '#0A4093'),
+        overlayColor: safeColor(record.overlayColor, '#3A1C18'),
         overlayOpacity: Math.max(0, Math.min(1, numberValue(record.overlayOpacity, 0.15))),
     };
 
@@ -1452,14 +1452,14 @@ export function Inspector({
                     }
                     if (field.kind === 'color') {
                         const color = typeof raw === 'string' ? raw : '';
-                        const hex = /^#[0-9a-fA-F]{6}$/.test(color) ? color : /^#[0-9a-fA-F]{3}$/.test(color) ? color : '#0A4093';
+                        const hex = /^#[0-9a-fA-F]{6}$/.test(color) ? color : /^#[0-9a-fA-F]{3}$/.test(color) ? color : '#7A2020';
 
                         return (
                             <div className="ed-field" key={field.key}>
                                 <label className="ed-field__label" htmlFor={`${idPrefix}-style-${field.key}`}>{field.label}</label>
                                 <div className="ed-field__control">
                                     <input id={`${idPrefix}-style-${field.key}`} type="color" value={hex} disabled={!editable} onChange={(event) => update(event.target.value)} />
-                                    <input aria-label={`${field.label} — значение`} value={color} placeholder="#0A4093" disabled={!editable} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)} />
+                                    <input aria-label={`${field.label} — значение`} value={color} placeholder="#7A2020" disabled={!editable} onChange={(event) => update(event.target.value === '' ? undefined : event.target.value)} />
                                 </div>
                                 {styleHint ? <p className="ed-field__hint">{styleHint}</p> : null}
                             </div>

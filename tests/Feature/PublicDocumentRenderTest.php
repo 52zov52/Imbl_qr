@@ -557,7 +557,7 @@ final class PublicDocumentRenderTest extends TestCase
 
         $gradientResponse = $this->get(route('public.page', $gradientPage->public_id));
         $gradientResponse->assertOk();
-        $gradientResponse->assertSee('linear-gradient(135deg,#0A4093,#F24944)', false);
+        $gradientResponse->assertSee('linear-gradient(135deg,#7A2020,#3A1C18)', false);
 
         $color = PageDocument::empty();
         $color['background']['type'] = 'color';
@@ -568,7 +568,7 @@ final class PublicDocumentRenderTest extends TestCase
 
         $colorResponse = $this->get(route('public.page', $colorPage->public_id));
         $colorResponse->assertOk();
-        $colorResponse->assertSee('background-color:#F7F9FC', false);
+        $colorResponse->assertSee('background-color:#FAF3E7', false);
     }
 
     public function test_media_library_serialized_asset_renders_without_url_surgery(): void

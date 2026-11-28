@@ -20,3 +20,7 @@ Schedule::command('queue:prune-batches --hours=48')
     ->dailyAt('04:00')
     ->timezone('Europe/Moscow')
     ->withoutOverlapping();
+
+Schedule::command('media:fail-stale-processing')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(15);

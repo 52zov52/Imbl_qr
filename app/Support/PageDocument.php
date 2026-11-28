@@ -90,12 +90,12 @@ final class PageDocument
     {
         return [
             'type' => 'color',
-            'color' => '#F7F9FC',
-            'gradientFrom' => '#0A4093',
-            'gradientTo' => '#F24944',
+            'color' => '#FAF3E7',
+            'gradientFrom' => '#7A2020',
+            'gradientTo' => '#3A1C18',
             'angle' => 135,
             'imageUrl' => null,
-            'overlayColor' => '#0A4093',
+            'overlayColor' => '#3A1C18',
             'overlayOpacity' => 0.15,
             'blur' => 0,
         ];

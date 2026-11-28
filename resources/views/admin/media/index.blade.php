@@ -22,7 +22,7 @@
     <div class="page-head">
         <div class="page-head__title">
             <h2>Медиатека</h2>
-            <p class="page-head__subtitle">Изображения до 100 МБ, видео до 250 МБ. Допустимые форматы определяются сервером.</p>
+            <p class="page-head__subtitle">Изображения до 100 МБ, видео до 600 МБ. Допустимые форматы определяются сервером.</p>
         </div>
     </div>
 
@@ -108,7 +108,7 @@
                         <label class="field__label" for="file">Файл</label>
                         <input id="file" name="file" type="file" required
                                @error('file') aria-invalid="true" @enderror>
-                        <span class="field__hint">Видео обрабатывается в фоне; до завершения обработки статус остаётся «Обрабатывается».</span>
+                        <span class="field__hint">По умолчанию видео доступно сразу как оригинал; poster и SD/HD создаются только в режиме обработки через FFmpeg.</span>
                         @error('file')
                             <span class="field__error">{{ $message }}</span>
                         @enderror

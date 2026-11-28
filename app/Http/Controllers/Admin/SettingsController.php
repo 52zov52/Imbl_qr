@@ -65,8 +65,8 @@ final class SettingsController extends Controller
     private function defaultValue(string $key): string
     {
         return match ($key) {
-            'site.title' => 'QR-пространство Южного Университета',
-            'site.footer' => '© '.now()->year.' Южный университет (ИУБиП)',
+            'site.title' => 'Книга памяти: Символы Победы',
+            'site.footer' => '© '.now()->year.' Южный университет (ИУБиП) · Книга памяти: Символы Победы',
             'catalog.perPage' => '12',
             'analytics.retentionDays' => '365',
             'editor.autosaveSeconds' => '8',

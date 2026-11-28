@@ -15,7 +15,7 @@
         : $page->title;
     $pageDescription = ! empty($documentSeo['description']) && is_string($documentSeo['description'])
         ? $documentSeo['description']
-        : ((string) ($page->description ?? '') !== '' ? (string) $page->description : 'Официальная страница Southern University (IMBL).');
+        : ((string) ($page->description ?? '') !== '' ? (string) $page->description : 'Страница проекта «Книга памяти: Символы Победы», Южный университет (ИУБиП).');
     $ogImage = ! empty($documentSeo['ogImage']) && is_string($documentSeo['ogImage'])
         ? \App\Support\SafeUrl::sanitize($documentSeo['ogImage'])
         : null;
@@ -29,8 +29,8 @@
         $surfaceStyles[] = '--doc-canvas-height:'.$canvasHeight.'px';
     }
     if ($background['type'] === 'gradient' || $background['type'] === 'pattern') {
-        $gradientFrom = \App\Support\StyleCompiler::color((string) $background['gradientFrom']) ?? '#0A4093';
-        $gradientTo = \App\Support\StyleCompiler::color((string) $background['gradientTo']) ?? '#F24944';
+        $gradientFrom = \App\Support\StyleCompiler::color((string) $background['gradientFrom']) ?? '#7A2020';
+        $gradientTo = \App\Support\StyleCompiler::color((string) $background['gradientTo']) ?? '#3A1C18';
         $surfaceStyles[] = 'background-image:linear-gradient('.(int) $background['angle'].'deg,'.$gradientFrom.','.$gradientTo.')';
     } elseif ($background['type'] === 'color') {
         $surfaceStyles[] = 'background-color:'.$background['color'];
@@ -42,7 +42,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0A4093">
+    <meta name="theme-color" content="#7A2020">
     <link rel="icon" href="{{ asset('images/branding/university-logo.svg') }}" type="image/svg+xml">
     <title>{{ $pageTitle }}</title>
     <meta name="description" content="{{ $pageDescription }}">
@@ -58,6 +58,8 @@
     @endif
     @if ($ogImage !== null)
         <meta property="og:image" content="{{ $ogImage }}">
+    @else
+        <meta property="og:image" content="{{ asset('images/victory/sambek-monument.jpg') }}">
     @endif
 
     @fonts

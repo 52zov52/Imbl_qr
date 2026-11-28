@@ -12,16 +12,16 @@
 <header class="site-header">
     <div class="site-header__top">
         <div class="site-shell site-header__top-inner">
-            <span>Официальный цифровой каталог</span>
+            <span>Книга памяти: Символы Победы</span>
             <span>Ростов-на-Дону</span>
         </div>
     </div>
     <div class="site-shell site-header__inner">
-        <a class="brand" href="{{ url('/') }}" aria-label="Southern University (IMBL) - на главную">
+        <a class="brand" href="{{ url('/') }}" aria-label="Книга памяти: Символы Победы, на главную">
             <img class="brand__mark" src="{{ asset('images/branding/university-logo.svg') }}"
                  alt="" width="46" height="28">
             <span class="brand__text">
-                <span class="brand__title">SOUTHERN UNIVERSITY (IMBL)</span>
+                <span class="brand__title">КНИГА ПАМЯТИ: СИМВОЛЫ ПОБЕДЫ</span>
                 <span class="brand__subtitle">ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>
             </span>
         </a>

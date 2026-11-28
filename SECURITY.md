@@ -16,10 +16,10 @@
 | `draft_document` / `published_document` | Admin с правами редактора | XSS через rich text/URL/style | `PageDocument::normalize`, `RichTextSanitizer`, `SafeUrl`, `StyleCompiler` | ✅ Unit/feature + browser smoke |
 | `published_document` snapshot | Admin | Правка снимка без публикации | `PageService` меняет только draft; publication append-only | ✅ Feature + browser publish |
 | QR токены | Аноним | Подбор/перехват, переориентация цели | 32-char token, immutable target `/q/{token}` | ✅ Feature test; энтропия проверена чтением кода |
-| Медиа | Admin/внешний загрузчик | SVG XSS, oversized file, malicious MIME | SVG sanitize, MIME allowlist, 100/250 MB limits | ⚠️ Тесты есть; SVG parser-based whitelist не внедрён |
+| Медиа | Admin/внешний загрузчик | SVG XSS, oversized file, malicious MIME | SVG sanitize, MIME allowlist, 100/600 MB limits, client-side size guard | ⚠️ Тесты есть; SVG parser-based whitelist не внедрён |
 | Аналитика | Бот/сканер | Искажение счётчиков, сбор raw IP | Bot filter, salted hashes, visitor dedupe | ✅ Feature + DB schema без raw IP/UA/cookie |
 | Бэкапы | Compromised shared host | Кража архива с тем же сервером | Private disk, manifest | ⚠️ Offsite/шифрование/restore drill не сделаны |
-| Очередь/FFmpeg | Admin, загрузивший видео | Процесс с неограниченными ресурсами | `Process` argv array + timeout, Failed без FFmpeg | ⚠️ Env/resource limits не проверены |
+| Очередь/FFmpeg | Admin, загрузивший видео | Процесс с неограниченными ресурсами | `Process` argv array + timeout; по умолчанию original без FFmpeg, в режиме `queue` — Failed без FFmpeg и watchdog для зависших заданий | ⚠️ Env/resource limits не проверены |
 
 ## 3. OWASP Top 10 (2021)
 

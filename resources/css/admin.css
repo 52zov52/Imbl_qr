@@ -1,13 +1,16 @@
 :root {
-    --a-primary: #0A4093;
-    --a-primary-dark: #07306F;
-    --a-deep: #3D5074;
-    --a-accent: #F24944;
-    --a-pale: #F2F7FF;
-    --a-ink: #1B2740;
-    --a-muted: #5C6B84;
-    --a-line: #D9E3F2;
-    --a-bg: #F4F7FC;
+    --a-primary: #7A2020;
+    --a-primary-dark: #4A1516;
+    --a-deep: #3A1C18;
+    --a-accent: #D98A24;
+    --a-accent-ink: #241405;
+    --a-ribbon-dark: #171412;
+    --a-ribbon-gold: #D98A24;
+    --a-pale: #FAF3E7;
+    --a-ink: #2A1B18;
+    --a-muted: #6B5A50;
+    --a-line: #E3D3BC;
+    --a-bg: #F7F2EA;
     --a-white: #ffffff;
     --a-ok-ink: #0E5C3B;
     --a-ok-bg: #E4F4EB;
@@ -17,10 +20,10 @@
     --a-danger-bg: #FDECEB;
     --a-radius: 12px;
     --a-radius-lg: 18px;
-    --a-shadow: 0 8px 24px rgba(10, 64, 147, 0.07);
-    --a-shadow-soft: 0 6px 18px rgba(10, 64, 147, 0.05);
-    --a-shadow-lg: 0 18px 44px rgba(10, 64, 147, 0.12);
-    --a-primary-wash: rgba(10, 64, 147, 0.08);
+    --a-shadow: 0 8px 24px rgba(74, 23, 23, 0.08);
+    --a-shadow-soft: 0 6px 18px rgba(74, 23, 23, 0.06);
+    --a-shadow-lg: 0 18px 44px rgba(74, 23, 23, 0.14);
+    --a-primary-wash: rgba(122, 32, 32, 0.08);
     --a-font: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
@@ -173,7 +176,7 @@ body.admin-body {
     padding: 4px;
     border-radius: 9px;
     background: var(--a-white);
-    box-shadow: 0 8px 16px rgba(10, 64, 147, 0.2);
+    box-shadow: 0 8px 16px rgba(122, 32, 32, 0.2);
     object-fit: contain;
 }
 
@@ -228,9 +231,9 @@ body.admin-body {
 }
 
 .admin-nav__link[aria-current='page'] {
-    background: linear-gradient(120deg, var(--a-primary), #0b3a85);
+    background: linear-gradient(120deg, var(--a-primary), #5C1818);
     color: var(--a-white);
-    box-shadow: 0 8px 18px rgba(10, 64, 147, 0.2);
+    box-shadow: 0 8px 18px rgba(122, 32, 32, 0.2);
 }
 
 .admin-nav__link[aria-current='page']::before {
@@ -278,14 +281,15 @@ body.admin-body {
     border-bottom: 1px solid var(--a-line);
     background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(12px);
-    box-shadow: 0 5px 18px rgba(10, 64, 147, 0.05);
+    box-shadow: 0 5px 18px rgba(122, 32, 32, 0.05);
 }
 
 .admin-topbar::before {
     position: absolute;
     inset: 0 0 auto;
     height: 4px;
-    background: linear-gradient(90deg, var(--a-primary), var(--a-accent));
+    background: repeating-linear-gradient(90deg,
+        var(--a-ribbon-dark) 0 12.5%, var(--a-ribbon-gold) 12.5% 25%);
     content: '';
     pointer-events: none;
 }
@@ -406,16 +410,16 @@ body.admin-body {
 
 .btn--primary {
     border-color: var(--a-primary);
-    background: linear-gradient(145deg, var(--a-primary), #0b3a85);
+    background: linear-gradient(145deg, var(--a-primary), #5C1818);
     color: var(--a-white);
-    box-shadow: 0 8px 18px rgba(10, 64, 147, 0.18);
+    box-shadow: 0 8px 18px rgba(122, 32, 32, 0.18);
 }
 
 .btn--primary:hover {
     border-color: var(--a-primary-dark);
     background: var(--a-primary-dark);
     color: var(--a-white);
-    box-shadow: 0 10px 22px rgba(10, 64, 147, 0.24);
+    box-shadow: 0 10px 22px rgba(122, 32, 32, 0.24);
 }
 
 .admin-body .btn--primary,
@@ -472,7 +476,7 @@ body.admin-body {
 }
 
 .card:hover {
-    border-color: rgba(10, 64, 147, 0.28);
+    border-color: rgba(122, 32, 32, 0.28);
     box-shadow: var(--a-shadow-lg);
 }
 
@@ -559,7 +563,7 @@ body.admin-body {
     border: 1px solid var(--a-line);
     border-radius: var(--a-radius);
     background:
-        radial-gradient(240px 100px at 100% 0%, rgba(10, 64, 147, 0.07), transparent 70%),
+        radial-gradient(240px 100px at 100% 0%, rgba(122, 32, 32, 0.07), transparent 70%),
         var(--a-white);
     box-shadow: var(--a-shadow);
     transition: transform 160ms ease, box-shadow 160ms ease;
@@ -690,7 +694,7 @@ body.admin-body {
 .filters input:focus-visible,
 .filters select:focus-visible {
     border-color: var(--a-primary);
-    box-shadow: 0 0 0 3px rgba(10, 64, 147, 0.12);
+    box-shadow: 0 0 0 3px rgba(122, 32, 32, 0.12);
     outline: none;
 }
 
@@ -1234,7 +1238,7 @@ body.admin-body {
     place-items: center;
     padding: 1.5rem;
     background:
-        radial-gradient(900px 480px at 85% -10%, rgba(10, 64, 147, 0.14), transparent 65%),
+        radial-gradient(900px 480px at 85% -10%, rgba(122, 32, 32, 0.14), transparent 65%),
         radial-gradient(620px 380px at 0% 100%, rgba(61, 80, 116, 0.1), transparent 68%),
         var(--a-bg);
     color: var(--a-ink);
@@ -1278,7 +1282,7 @@ body.admin-body {
     display: inline-flex;
     margin-bottom: 1.4rem;
     padding: 0.35rem 0.7rem;
-    border: 1px solid rgba(10, 64, 147, 0.14);
+    border: 1px solid rgba(122, 32, 32, 0.14);
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.8);
     color: var(--a-deep);

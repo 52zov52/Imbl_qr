@@ -9,7 +9,7 @@
                 <img class="admin-nav__mark" src="{{ asset('images/branding/university-logo.svg') }}"
                      alt="" width="38" height="24">
                 <span class="admin-nav__brand-text">
-                    <strong>QR-space</strong>
+                    <strong>Книга памяти: Символы Победы</strong>
                     <span>Админская панель</span>
                 </span>
             </a>

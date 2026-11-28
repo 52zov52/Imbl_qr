@@ -30,11 +30,84 @@ export interface EditorApi {
     }): Promise<{ saved: boolean; savedAt: string | null; versionId: string | number | null; versionNumber: number | null; title: string }>;
     publish(sessionToken: string): Promise<{ published: boolean; publishedAt: string | null; publicUrl: string; versionNumber: number | null }>;
     listMedia(query: { q?: string; kind?: string; page?: number }): Promise<{ data: MediaAsset[]; pagination: MediaPagination }>;
-    uploadMedia(file: File): Promise<MediaAsset>;
+    uploadMedia(file: File, options?: MediaUploadOptions): Promise<MediaAsset>;
+}
+
+export interface MediaUploadOptions {
+    onProgress?(percent: number): void;
+    signal?: AbortSignal;
 }
 
 interface ErrorPayload {
     error?: { code?: string; message?: string; details?: unknown };
+}
+
+function uploadFile<T>(url: string, form: FormData, csrf: string, options: MediaUploadOptions = {}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const onAbort = (): void => xhr.abort();
+        const cleanup = (): void => options.signal?.removeEventListener('abort', onAbort);
+
+        xhr.open('POST', url);
+        xhr.timeout = 30 * 60 * 1000;
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('X-CSRF-TOKEN', csrf);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+
+        xhr.upload.onprogress = (event): void => {
+            if (!event.lengthComputable || event.total <= 0) {
+                return;
+            }
+            options.onProgress?.(Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100))));
+        };
+        xhr.onload = (): void => {
+            cleanup();
+            options.onProgress?.(100);
+
+            let payload: unknown = null;
+            if (xhr.responseText !== '') {
+                try {
+                    payload = JSON.parse(xhr.responseText) as unknown;
+                } catch {
+                    payload = null;
+                }
+            }
+
+            if (xhr.status >= 200 && xhr.status < 300) {
+                resolve(payload as T);
+
+                return;
+            }
+
+            const errorPayload = payload as ErrorPayload | null;
+            reject(new ApiError(
+                errorPayload?.error?.code ?? `HTTP_${xhr.status}`,
+                errorPayload?.error?.message ?? `Ошибка сервера (${xhr.status}).`,
+                xhr.status,
+                errorPayload?.error?.details,
+            ));
+        };
+        xhr.onerror = (): void => {
+            cleanup();
+            reject(new ApiError('NETWORK', 'Нет связи с сервером. Проверьте соединение.', 0));
+        };
+        xhr.ontimeout = (): void => {
+            cleanup();
+            reject(new ApiError('UPLOAD_TIMEOUT', 'Загрузка прервана: сервер не ответил вовремя. Проверьте соединение и попробуйте снова.', 0));
+        };
+        xhr.onabort = (): void => {
+            cleanup();
+            reject(new ApiError('UPLOAD_ABORTED', 'Загрузка отменена.', 0));
+        };
+
+        if (options.signal?.aborted) {
+            reject(new ApiError('UPLOAD_ABORTED', 'Загрузка отменена.', 0));
+
+            return;
+        }
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        xhr.send(form);
+    });
 }
 
 /** All editor JSON calls live under the versioned internal admin prefix. */
@@ -183,11 +256,11 @@ export function createApi(pageId: string, csrf: string): EditorApi {
 
             return request<{ data: MediaAsset[]; pagination: MediaPagination }>(`${MEDIA_ENDPOINT}${suffix ? `?${suffix}` : ''}`);
         },
-        async uploadMedia(file) {
+        async uploadMedia(file, options) {
             const form = new FormData();
             form.append('file', file);
 
-            return unwrap(await request<{ data: MediaAsset }>(MEDIA_ENDPOINT, { method: 'POST', body: form }));
+            return unwrap(await uploadFile<{ data: MediaAsset }>(MEDIA_ENDPOINT, form, csrf, options));
         },
     };
 }

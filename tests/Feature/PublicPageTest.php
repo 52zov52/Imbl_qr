@@ -196,4 +196,33 @@ final class PublicPageTest extends TestCase
             ->assertSee('Disallow: /admin')
             ->assertSee('Disallow: /q/');
     }
+
+    public function test_public_pages_use_memorial_branding_and_concrete_copy(): void
+    {
+        $home = $this->get(route('home'));
+
+        $home->assertOk()
+            ->assertSee('Книга памяти: Символы Победы')
+            ->assertSee('images/victory/sambek-monument.jpg', false)
+            ->assertSee('images/victory/victory-banner.jpg', false)
+            ->assertSee('images/victory/st-george-ribbon.svg', false)
+            ->assertDontSee('QR-space')
+            ->assertDontSee('Southern University')
+            ->assertDontSee('Каталог в цифрах')
+            ->assertDontSee('без лишнего шума')
+            ->assertDontSee('Три шага от QR-кода')
+            ->assertDontSee('Каталог страниц о мемориале')
+            ->assertDontSee('Отсканируйте QR-код или найдите материал по названию')
+            ->assertDontSee('Три изображения, которые задают оформление проекта')
+            ->assertSee('Мемориал «Самбекские высоты», Таганрог')
+            ->assertDontSee('Изменение страницы не меняет её адрес')
+            ->assertDontSee('hero__badge--bottom', false);
+
+        $catalog = $this->get(route('catalog'));
+
+        $catalog->assertOk()
+            ->assertSee('Каталог страниц - Книга памяти: Символы Победы')
+            ->assertDontSee('QR-space')
+            ->assertDontSee('Southern University');
+    }
 }

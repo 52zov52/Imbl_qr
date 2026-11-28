@@ -82,8 +82,8 @@
     $backgroundStyle = static function (array $background): string {
         $background = \App\Support\PageDocument::normalizeBackground($background);
         if ($background['type'] === 'gradient' || $background['type'] === 'pattern') {
-            $from = \App\Support\StyleCompiler::color((string) $background['gradientFrom']) ?? '#0A4093';
-            $to = \App\Support\StyleCompiler::color((string) $background['gradientTo']) ?? '#F24944';
+            $from = \App\Support\StyleCompiler::color((string) $background['gradientFrom']) ?? '#7A2020';
+            $to = \App\Support\StyleCompiler::color((string) $background['gradientTo']) ?? '#3A1C18';
 
             return 'background-image:linear-gradient('.(int) $background['angle'].'deg,'.$from.','.$to.')';
         }

@@ -196,6 +196,20 @@ final class PageTemplateDesignsTest extends TestCase
         $this->assertSame($count, PageDocument::nodeCount($document));
     }
 
+    public function test_designs_use_memorial_assets_and_concrete_copy(): void
+    {
+        $serialized = json_encode(PageTemplateDesigns::all(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->assertIsString($serialized);
+
+        foreach (['/images/victory/sambek-monument.jpg', '/images/victory/victory-banner.jpg'] as $asset) {
+            $this->assertStringContainsString($asset, $serialized);
+        }
+
+        foreach (['Информационные системы и технологии', 'Южный университет: образование', 'День открытых дверей', 'Галерея кампуса'] as $cliche) {
+            $this->assertStringNotContainsString($cliche, $serialized);
+        }
+    }
+
     /**
      * @param  array<string, mixed>  $value
      * @param  list<string>  $urls

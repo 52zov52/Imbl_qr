@@ -1,4 +1,4 @@
-# TESTING — QR-space
+# TESTING — Книга памяти: Символы Победы
 
 Журнал проверок обновлён **2026-11-27** по локальному окружению Windows / PHP 8.5.4 / Laravel 13.43.0 / SQLite. Целевая версия для Beget — **PHP 8.4.1+** (Composer platform зафиксирован на 8.4.1, `endroid/qr-code` 6.1.3). Статусы ниже отражают реально выполненные команды; проверки деплоя на Beget и production-нагрузки не выполнялись и остаются «не выполнено».
 
@@ -102,6 +102,8 @@ npm audit --omit=dev --json
 | TEST-47 | Совместимость с PHP 8.4 для Beget | `composer why-not php 8.4.1`, `composer prohibits php 8.4.1`, `composer update endroid/qr-code -W`, полный PHPUnit/typecheck/build/Pint/audit/diff-check | До правок блокировал `endroid/qr-code 6.2.0 (php ^8.5)`; после даунгрейда на 6.1.3 (`php ^8.4`) оба `why-not`/`prohibits` сообщают «There is no installed package depending on php … not matching 8.4.1»; API `Builder`/`Color`/`Writer` сохранён | выполнено ✅ (резолв под 8.4.1; реальный PHP 8.4 на сервере не проверен) | 2026-11-27 | §5.2.11 |
 | TEST-48 | Адаптация опубликованных страниц под мобильные экраны 2026-11-27 | RED→GREEN PHPUnit, Pint, `npm run typecheck`, `npm run build`, `composer audit`, `npm audit`, `git diff --check`, browser 320/375 | RED: старый тест ожидал жёсткие `width:640px`/`height:420px`; GREEN: `width:min(100%,640px)` + `aspect-ratio:640/420`, clamp `12000→48/64/320/2400`, CSS-оверрайды для старых снимков. **271 tests / 1542 assertions**; TS 0 ошибок; Vite 30 modules; `advisories: []`; npm 0 уязвимостей; diff-check пусто. В браузере `/`, `/catalog`, `/p/2plw8cgnyr` — `scrollWidth == innerWidth` при 320/375; временно восстановленный старый снимок `/p/vz3dmvq7d0` — 0 выходов за вьюпорт, изображение 177/219 px вместо 1412 px | выполнено ✅ | 2026-11-27 | §5.2.12, §6.13 |
 | TEST-49 | Push адаптации в `origin/main` | `git add -A`, `git commit -m "Adapt published pages to mobile screens and record evidence"`, `git -c http.sslBackend=openssl push origin main`, `git status --short`, `git log -1`, `git ls-remote origin refs/heads/main` | Коммит `b1b5525` запушен: `5096185..b1b5525  main -> main`; `git ls-remote` возвращает `b1b5525c1415498061bae936845847e2fc046cfa`; `git status --short` пусто | выполнено ✅ | 2026-11-27 | §5.2.12 |
+| TEST-50 | Загрузчик видео и лимит 600 MB | RED→GREEN feature, `php artisan test --compact`, Pint, typecheck, build, browser upload | 614400 KiB принимается, 614401 KiB → 422; прогресс/отмена в браузере, console errors 0; **273 tests / 1552 assertions** | выполнено ✅ | 2026-11-28 | §5.2.13, §6.14 |
+| TEST-51 | Видео без FFmpeg доступно сразу | RED→GREEN feature (`original`/`queue`), watchdog, browser, HEAD `/storage/...mp4` | `ready` без обработки и без job; старые `processing` переведены в `ready`; выбранный файл вставляется в блок; `200 video/mp4`, 83569118 байт; **275 tests / 1562 assertions** | выполнено ✅ | 2026-11-28 | §5.2.14, §6.15 |
 
 ## 5. Командные проверки
 
@@ -577,6 +579,128 @@ git diff --check
 
 Пуш: `git add -A` → `git commit -m "Adapt published pages to mobile screens and record evidence"` создал `b1b5525`; `git -c http.sslBackend=openssl push origin main` вывел `5096185..b1b5525  main -> main`. Контроль после пуша: `git status --short` пусто, `git log -1` — `b1b5525`, `git ls-remote origin refs/heads/main` — `b1b5525c1415498061bae936845847e2fc046cfa` (TEST-49).
 
+### 5.2.13 Загрузчик видео и лимит 600 MB (2026-11-28)
+
+Симптом: при выборе MP4 в медиатеке редактора показывалась только надпись «Загрузка…» без прогресса, а сам ассет оставался в `processing` неопределённо долго. Диагностика показала, что `POST /api/v1/admin/media` возвращает `201`, но `ProcessVideo` лежит в таблице `jobs` с `attempts=0`: постоянного воркера нет, FFmpeg локально отсутствует. Два старых «зависших» ассета оказались soft-deleted, поэтому watchdog корректно их пропускает.
+
+Исправление: лимит взят из `services.media.video_max_kb` (614400 KiB = 600 MiB, та же система отсчёта, что и прежние 256000 KiB), загрузка переведена на XHR с процентом, таймаутом и отменой, добавлен клиентский контроль размера, а `media:fail-stale-processing` каждые 15 минут переводит в `Failed` видео, которое воркер не взял за `MEDIA_PROCESSING_TIMEOUT_MINUTES`.
+
+```
+php artisan test --compact tests/Feature/MediaUploadTest.php --filter=test_video_limit_is_600_mb_from_config
+RED: Failed asserting that 256000 is identical to 614400.
+
+php artisan test --compact tests/Feature/StaleVideoProcessingTest.php
+RED: The command "media:fail-stale-processing" does not exist.
+
+php artisan test --compact tests/Feature/MediaUploadTest.php --filter=test_video_limit_is_600_mb_from_config
+GREEN: {"tool":"phpunit","result":"passed","tests":1,"passed":1,"assertions":6,"duration_ms":472}
+
+php artisan test --compact tests/Feature/StaleVideoProcessingTest.php
+GREEN: {"tool":"phpunit","result":"passed","tests":1,"passed":1,"assertions":4,"duration_ms":403}
+
+php artisan test --compact tests/Feature/MediaUploadTest.php
+{"tool":"phpunit","result":"passed","tests":13,"passed":13,"assertions":84,"duration_ms":1487}
+
+php artisan config:show services.media.video_max_kb
+614400
+php artisan config:show services.media.processing_timeout_minutes
+30
+php artisan schedule:list
+*/15 * * * * php artisan media:fail-stale-processing .. Next Due: через 13 минут
+php artisan media:fail-stale-processing
+Помечено как неудачные: 0
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+npm run typecheck
+> tsc --noEmit
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed.
+public/build/assets/editor-DujgOedo.js  377.25 kB │ gzip: 113.92 kB
+public/build/assets/editor-BeMFFnrO.css  35.85 kB │ gzip:   7.29 kB
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":273,"passed":273,"assertions":1552,"duration_ms":6906}
+
+git diff --check
+(no output, exit 0)
+```
+
+Граница проверена feature-тестом с `UploadedFile::fake()`: ровно 614400 KiB принимается, 614401 KiB отклоняется с `VALIDATION_ERROR`, лишняя запись в базе не создаётся. Реальный файл объёмом 600 MiB не загружался. Ручной запуск watchdog дал `0`: два старых ассета удалены мягко, два новых созданы в день проверки и ещё не достигли таймаута; сам переход в `Failed` доказан `StaleVideoProcessingTest`. Позже в тот же день поведение видео изменено по решению владельца — см. §5.2.14; watchdog перевода в `Failed` теперь относятся только к режиму `MEDIA_VIDEO_MODE=queue`.
+
+### 5.2.14 Видео без FFmpeg доступно сразу (2026-11-28)
+
+Владелец проекта выбрал режим «оригинал без обработки»: требование «never ready without FFmpeg» изменено в PRD, AGENTS, ADR-0005, DESIGN, DEPLOYMENT и SECURITY до написания кода. По умолчанию (`MEDIA_VIDEO_MODE=original`) видео получает `ready` сразу после загрузки, без poster/SD/HD; в метаданных пишется причина. Режим `queue` сохранён для окружений с FFmpeg и воркером.
+
+```
+php artisan test --compact tests/Feature/MediaUploadTest.php --filter=test_video_is_ready_as_original_without_processing_by_default
+RED: Failed asserting that two strings are identical. - 'ready' + 'processing'
+
+php artisan test --compact tests/Feature/StaleVideoProcessingTest.php --filter=test_stale_video_becomes_ready_with_original_in_default_mode
+RED: Failed asserting that two variables reference the same object. - MediaStatus::Ready + MediaStatus::Failed
+
+php artisan test --compact tests/Feature/MediaUploadTest.php --filter=test_video_is_ready_as_original_without_processing_by_default
+GREEN: {"tool":"phpunit","result":"passed","tests":1,"passed":1,"assertions":6,"duration_ms":432}
+
+php artisan test --compact tests/Feature/StaleVideoProcessingTest.php
+GREEN: {"tool":"phpunit","result":"passed","tests":2,"passed":2,"assertions":8,"duration_ms":400}
+
+php artisan test --compact tests/Feature/MediaUploadTest.php
+{"tool":"phpunit","result":"passed","tests":14,"passed":14,"assertions":90,"duration_ms":1481}
+
+php artisan config:show services.media.video_mode
+original
+
+$env:MEDIA_PROCESSING_TIMEOUT_MINUTES='1'; php artisan media:fail-stale-processing
+Переведено на оригинал: 5
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+php artisan test --compact
+{"tool":"phpunit","result":"passed","tests":275,"passed":275,"assertions":1562,"duration_ms":6759}
+```
+
+Существовавшие локально ассеты id 9–13 (`lv_0_20261124104017 (1).mp4`, `video-upload-smoke.mp4`) переведены watchdog из `processing` в `ready` с сохранением исходных путей;мягко удалённые ассеты id 3/4 не тронуты. В режиме `queue` неподнятое задание по-прежнему получает `Failed` — это покрыто тем же `StaleVideoProcessingTest` с явным `config()->set('services.media.video_mode', 'queue')`.
+
+### 5.2.15 Переименование сайта и тема «Символы Победы» (2026-11-28)
+
+Решение зафиксировано в PRD (FR-19) и DESIGN до правки кода: видимое название «Книга памяти: Символы Победы», палитра `#7A2020` / `#3A1C18` / `#D98A24` / `#171412` / `#FAF3E7`, реальные фото Самбекских высот, Знамени Победы и георгиевской ленты из Wikimedia Commons (PD/CC0). Ассет `sambek-memorial.jpg` (CC BY-SA 4.0) удалён, чтобы не требовать атрибуцию. Общие формулировки и старый брендинг заменены конкретными текстами о мемориале и символах; дизайны шаблонов переписаны под тему.
+
+```
+php artisan test --compact tests/Feature/PublicPageTest.php
+{"tool":"phpunit","result":"passed","tests":15,"passed":15,"assertions":66,"duration_ms":785}
+
+php artisan test --compact tests/Unit/PageTemplateDesignsTest.php
+1-й прогон после добавления теста: 1 failed — `json_encode` экранировал `/` в путях (`\/images\/...`)
+2-й прогон: {"tool":"phpunit","result":"passed","tests":28,"passed":28,"assertions":387,"duration_ms":47}
+
+php artisan test --compact
+1-й прогон: 3 failed — defaults градиента/фона и имя системного шаблона `info` в тестах
+2-й прогон: 1 failed — ожидался `background-color:#F7F9FC`
+3-й прогон: {"tool":"phpunit","result":"passed","tests":276,"passed":276,"assertions":1537,"duration_ms":6525}
+Прогон после добавления теста дизайнов: {"tool":"phpunit","result":"passed","tests":277,"passed":277,"assertions":1544,"duration_ms":6718}
+Прогон после удаления двух пояснительных абзацев на главной: {"tool":"phpunit","result":"passed","tests":277,"passed":277,"assertions":1547,"duration_ms":7321}
+Финальный прогон после удаления `hero__aside` и перекрывающей подпись бейджи «Память»: {"tool":"phpunit","result":"passed","tests":277,"passed":277,"assertions":1550,"duration_ms":7122}
+
+vendor/bin/pint --dirty --format agent
+{"tool":"pint","result":"passed"}
+
+npm run typecheck
+(no output, exit 0)
+
+npm run build
+✓ 30 modules transformed; сборка успешна, хеши совпадают с зафиксированными ниже
+
+git diff --check
+(no output)
+```
+
+Новый тест `test_public_pages_use_memorial_branding_and_concrete_copy` проверяет название, три victory-ассета и отсутствие старых названий и клише на главной и в каталоге. Новый тест `test_designs_use_memorial_assets_and_concrete_copy` проверяет, что готовые дизайны ссылаются на фото мемориала и Знамени Победы и не содержат старых общих формулировок; для поиска путей использован `JSON_UNESCAPED_SLASHES`. По просьбе владельца удалены пояснительные тексты на главной: «Каталог страниц о мемориале … Отсканируйте QR-код или найдите материал по названию», «Три изображения, которые задают оформление проекта» и «Изменение страницы не меняет её адрес: напечатанный QR-код остаётся рабочим». Также удалён бейдж «Память», перекрывавший подпись под фото; подпись «Мемориал «Самбекские высоты», Таганрог» оставлена и проверена на отсутствие наложений. Эти проверки добавлены в `test_public_pages_use_memorial_branding_and_concrete_copy`. Контраст токенов посчитан: `#7A2020`/`#FFFFFF` — 10.22:1, `#6B5A50`/`#FAF3E7` — 5.94:1, `#D98A24`/`#241405` — 6.47:1.
+
 ### 5.3 Найденные и исправленные дефекты
 
 - `ViteManifestNotFoundException` — собран Vite-манифест.
@@ -637,16 +761,16 @@ Timezone .. Europe/Moscow
 
 ### 5.5 Frontend
 
-Текущая сборка после адаптации published_document (2026-11-27): `admin-D6j20Sx-.css`, `public-JzWfI4pO.css`, `editor-CBqdxicx.js`, `editor-CUAxub1B.css`; детали и команды — §5.2.12. Хеши `public-DGjelKw7.css` из §5.2.10, `public-BevwzLjc.css` из §5.2.7, `public-BS_XB8jR.css` из §5.2.5 и `editor-BeyVM6l3.js` ниже относятся к предыдущим сборкам.
+Текущая сборка после удаления пояснительных текстов на главной (2026-11-28): `admin-DMJGRymp.css`, `public-Lw1M4AOS.css`, `editor-DvcTrUM-.css`, `editor-yblts8gZ.js`; детали и команды — §5.2.15. Хеши `public-DIHvM6Km.css` из предыдущей сборки, `admin-D6j20Sx-.css`/`public-JzWfI4pO.css`/`editor-DujgOedo.js`/`editor-BeMFFnrO.css` из §5.2.13, `editor-CBqdxicx.js`/`editor-CUAxub1B.css` из §5.2.12, `public-DGjelKw7.css` из §5.2.10 и более старые — предыдущие сборки.
 
 ```
 npm run build
 ✓ 30 modules transformed.
-public/build/manifest.json  2.08 kB
-public/build/assets/admin-D6j20Sx-.css            19.92 kB │ gzip:   4.70 kB
-public/build/assets/public-JzWfI4pO.css           29.12 kB │ gzip:   6.36 kB
-public/build/assets/editor-CBqdxicx.js           374.58 kB │ gzip: 113.05 kB
-public/build/assets/editor-CUAxub1B.css           35.51 kB │ gzip:   7.22 kB
+public/build/manifest.json                          2.08 kB │ gzip:   0.44 kB
+public/build/assets/admin-DMJGRymp.css             20.03 kB │ gzip:   4.76 kB
+public/build/assets/public-Lw1M4AOS.css             29.85 kB │ gzip:   6.59 kB
+public/build/assets/editor-DvcTrUM-.css             35.85 kB │ gzip:   7.30 kB
+public/build/assets/editor-yblts8gZ.js             377.25 kB │ gzip: 113.92 kB
 
 npm run typecheck
 > tsc --noEmit
@@ -800,6 +924,32 @@ PNG сохранён из `/qr/nnlbrhwgzm.png`, декодирован `jsqr` + 
 - `/admin/pages` при 320/375 px сохраняет горизонтальную прокрутку только внутри `.table-wrap` (элементы таблицы выходят за вьюпорт), но `document.scrollWidth` остаётся равным `innerWidth`; редактор `/admin/pages/7/editor` — 0 выходов за вьюпорт.
 - После проверки страница id `4` возвращена в исходное soft-deleted состояние: `deleted_at = 2026-11-27 05:23:57`. Повторный smoke на актуальных URL: `/p/vz3dmvq7d0` → ожидаемые 404 и сетевые сообщения о 404, остальные публичные страницы — 200 без console errors.
 
+### 6.14 Загрузка видео в редакторе (2026-11-28)
+
+- `/admin/pages/7/editor`: добавлен блок «Видео», через инспектор открыта медиатека с типом «Видео». Загрузка `video-upload-smoke.mp4` (788493 байт): `POST /api/v1/admin/media` → `201`, во время запроса показывался `<progress>` со значением 100 % подписью «Загрузка… 100 %» и кнопкой «Отменить загрузку»; после ответа индикатор исчез, console errors 0.
+- Повторная загрузка с нажатием «Отменить загрузку» через 250 мс: индикатор исчез, карточка отменённого файла в списке не появилась, ошибок в консоли нет.
+- Подпись в медиатеке обновлена: «Изображения до 100 MB, видео до 600 MB · video/mp4,video/webm». На момент проверки загруженный ассет отображался как «в очереди обработки»; после перехода на режим `original` (§6.15) те же ассеты показываются как «готов» и доступны для выбора.
+- Искусственный файл 700 MiB, поданный через `DataTransfer` в скрытый `input`: сразу показано «Файл «too-big.mp4» слишком большой. Максимум: 600 MB.», загрузка не начиналась.
+- После smoke пароль локального суперадминистратора (`superadmin@iubip.local`) сброшен на задокументированный в README демо-пароль с `must_change_password = 1`; временный пароль `TempUpload!2026` больше не действует. Два тестовых видео (id 9 и 10) остаются в локальной медиатеке как артефакты проверки.
+
+### 6.15 Финальный smoke: видео доступно сразу (2026-11-28)
+
+- Редактор `/admin/pages/7/editor`, медиатека с типом «Видео»: все пять ассетов (id 9–13) отображаются как `video · готов · …` и доступны для выбора, включая файл пользователя `lv_0_20261124104017 (1).mp4` размером 79.7 MB. Клик по нему вставил видео в блок — ссылка на `/storage/media/video/...mp4` появилась в инспекторе.
+- Повторная загрузка `video-upload-smoke.mp4` в той же медиатеке: после ответа `201` новый ассет сразу получил статус «готов», без фазы «обрабатывается»; console errors 0.
+- `HEAD /storage/media/video/2026/11/d9d07eb8-24f8-4f9a-8e4e-e3666b8cda69.mp4` → `200`, `Content-Type: video/mp4`, `Content-Length: 83569118` — оригинал реально отдаётся веб-сервером и пригоден для `<video>`.
+
+### 6.16 Переименование и победная тема в браузере (2026-11-28)
+
+Локальный сервер `http://127.0.0.1:8123`, встроенный OpenCode Chromium, viewport 1000 px (после fullPage-снимка 1296 px).
+
+- `/` → 200; `<title>` «Книга памяти: Символы Победы - цифровые страницы Южного университета (ИУБиП)», `h1` «Книга памяти: Символы Победы», бренд «КНИГА ПАМЯТИ: СИМВОЛЫ ПОБЕДЫ», `theme-color=#7A2020`. Фото мемориала загрузилось (`naturalWidth=600`), SVG ленты (`naturalWidth=724`); три карточки «Георгиевская лента», «Знамя Победы», «Самбекские высоты». Текста `QR-space` / `Southern University` на странице нет, `console.level=error` пусто.
+- `::after` верхней полосы шапки: `repeating-linear-gradient(90deg, #171412 0 12.5%, #D98A24 12.5% 25%)`, высота 4 px; hero использует бордовый градиент; сетка hero — две колонки, сетка символов — три; `scrollWidth=1281` при `innerWidth=1296`, горизонтального переполнения нет.
+- `/catalog` → 200; `title` «Каталог страниц - Книга памяти: Символы Победы», заголовок белый поверх фотографии мемориала с затемнением (`linear-gradient(...) , url(...sambek-monument.jpg)`); console errors 0.
+- `/admin/login` → 200; `title` «Вход в админку - Книга памяти: Символы Победы», подпись «Книга памяти: Символы Победы · служебный раздел», `theme-color=#7A2020`; console errors 0.
+- Повторная проверка `/` после удаления пояснительных абзацев: тексты в `body.innerText` отсутствуют, `.section__head` раздела «Символы памяти» содержит только `h2`; зазор между `h1` и кнопками 29 px, `scrollWidth=985` при `innerWidth=1000`, console errors 0.
+- Финальная проверка `/`: `.hero__content` содержит только `eyebrow`, `tag`, `h1`, `hero__actions`; бейджей в hero остался один (`1941-1945`), он не пересекает подпись. Подпись «Мемориал «Самбекские высоты», Таганрог» видна (`getBoundingClientRect` 401×45 px), `elementFromPoint` в её центре возвращает сам `FIGCAPTION`; `console.level=error` пусто.
+- FullPage-скриншоты сохранены в `C:\Users\Daniil\.cache\opencode\browser-exports\...` (по одному на главную, каталог и логин). Модель агента не принимает изображения на вход, поэтому визуальный просмотр этих снимков агентом не выполнен; выводы основаны на DOM и computed-style. Соответствующее ограничение зафиксировано в §9.
+
 ## 7. Load smoke
 
  Node 22+, `fetch`, 100 запросов к `/p/nnlbrhwgzm`, concurrency 5, локальный dev-сервер:
@@ -848,12 +998,14 @@ EXIT=0
 
 - **Не выполнено:** реальный деплой на Beget, preflight на сервере, cron, smoke `/q` → `/p`, production-нагрузочное тестирование и security audit. Доказательств нет (TEST-44); `deploy-beget.sh` проверен только `bash -n` и двумя dry-run (§5.2.6).
 - Beget: точный patch PHP 8.4.x (нужно >=8.4.1), Composer 2, constant queue workers, FFmpeg, Redis/CDN/S3, root и домен — не подтверждены; деплой не выполнялся.
-- FFmpeg локально отсутствует; видео переходит в `MediaStatus::Failed` и это проверено тестом.
+- FFmpeg и постоянный queue worker локально отсутствуют, но по умолчанию включён `MEDIA_VIDEO_MODE=original`, поэтому видео доступно сразу. Переход в `MediaStatus::Failed` при отсутствии бинарника проверен только для режима `queue`. Watchdog зарегистрирован в расписании, локальный cron не настроен — принудительный перевод старых ассетов выполнялся командой вручную.
+- Реальный файл объёмом 600 MiB не загружался: граница проверена fake-файлом с заявленным размером. Подлинный приём 600 MiB через веб-сервер (лимиты `post_max_size`/`upload_max_filesize` PHP, reverse proxy) не проверен.
+- Beget: в режиме `original` видео останется доступным без FFmpeg и воркера, но без poster/SD/HD; для режима `queue` нужен VPS/Docker/Kubernetes с FFmpeg и воркером. Реальный деплой по-прежнему не выполнялся.
 - Restore drill, offsite/encrypted backups, security headers и axe/Lighthouse не выполнены.
 - Production load/secure audit и реальный QR-скан с телефона не выполнялись.
 - `npm install --ignore-scripts` в `composer run setup` переписывает `package-lock.json` в чистой копии и меняет хеши части ассетов; в этом пакете не исправлялось (§5.2.8).
 - Для правки rate-limiter загрузок нет отдельного теста на формат ключа; проверен только код и существующие feature-тесты лимитов.
-- Визуальный просмотр сохранённого скриншота hero в текущей модели недоступен; выводы о визуальном пересмотре основаны на разметке и computed-style (§6.10).
+- Визуальный просмотр сохранённых скриншотов (hero и §6.16) в текущей модели недоступен; выводы о визуальном пересмотре основаны на разметке и computed-style (§6.10, §6.16). Проверка на узком мобильном viewport (390 px) в реальном браузере не выполнялась: доступен только viewport 1000/1296 px.
 
 ## 10. Состояние репозитория
 
@@ -935,3 +1087,5 @@ To https://github.com/52zov52/Imbl_qr.git
 ```
 
 Повторные проверки после перевода: `composer validate` — valid; `composer why-not php 8.4.1` / `prohibits` — совместимо; Pint passed; 268 tests / 1521 assertions; TS 0 ошибок; Vite 30 modules; `composer audit` и `npm audit` — 0 уязвимостей; `git diff --check` — пусто.
+
+Текущий пакет правок (видео без FFmpeg, переименование с темой победы и удаление пояснительных текстов на главной, 2026-11-28) **закоммичен и запушен в `origin/main` по просьбе владельца**; фактический хеш и результат push видны в `git log` / `git ls-remote origin refs/heads/main`. Доказательства — §5.2.13–§5.2.15 и §6.14–§6.16; статус деплоя и внешних проверок — «не выполнено» (§9).

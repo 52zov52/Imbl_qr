@@ -43,8 +43,7 @@ final class MediaService
             throw new \InvalidArgumentException('Неподдерживаемый тип файла: '.$mime);
         }
 
-        $maxBytes = $kind === MediaKind::Video ? 250 * 1024 * 1024 : 100 * 1024 * 1024;
-        if ($file->getSize() > $maxBytes) {
+        if ($file->getSize() > $this->maxBytesFor($kind)) {
             throw new \InvalidArgumentException('Файл превышает допустимый размер');
         }
 
@@ -68,6 +67,7 @@ final class MediaService
         $size = $kind === MediaKind::Image && $mime !== 'image/svg+xml'
             ? @getimagesize($file->getRealPath())
             : false;
+        $queueProcessing = $kind === MediaKind::Video && $this->queueVideoProcessing();
         $asset = MediaAsset::create([
             'uuid' => $uuid,
             'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
@@ -78,7 +78,8 @@ final class MediaService
             'size_bytes' => $file->getSize(),
             'width' => is_array($size) ? (int) $size[0] : null,
             'height' => is_array($size) ? (int) $size[1] : null,
-            'status' => $kind === MediaKind::Video ? MediaStatus::Processing : MediaStatus::Ready,
+            'status' => $queueProcessing ? MediaStatus::Processing : MediaStatus::Ready,
+            'metadata' => $kind === MediaKind::Video && ! $queueProcessing ? $this->originalVideoMetadata() : null,
             'uploaded_by' => $user->id,
         ]);
 
@@ -87,11 +88,29 @@ final class MediaService
             $asset->save();
         }
 
-        if ($kind === MediaKind::Video) {
+        if ($queueProcessing) {
             ProcessVideo::dispatch($asset->id);
         }
 
         return $asset;
+    }
+
+    private function queueVideoProcessing(): bool
+    {
+        return config('services.media.video_mode') === 'queue';
+    }
+
+    /** @return array<string, array<string, string>> */
+    private function originalVideoMetadata(): array
+    {
+        return ['video' => ['note' => 'Оригинал без FFmpeg-обработки: постер и SD/HD-варианты не созданы.']];
+    }
+
+    private function maxBytesFor(MediaKind $kind): int
+    {
+        $configKey = $kind === MediaKind::Video ? 'video_max_kb' : 'image_max_kb';
+
+        return (int) config("services.media.{$configKey}", 102400) * 1024;
     }
 
     /** @return array<string, string> */
